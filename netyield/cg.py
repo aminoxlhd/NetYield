@@ -1,0 +1,49 @@
+"""CoinGecko onchain (GeckoTerminal) client.
+
+Uses the CoinGecko Pro API when COINGECKO_API_KEY is set, otherwise the
+public GeckoTerminal API (30 calls/min). Data by CoinGecko API.
+"""
+import json, os, time, urllib.request, urllib.parse
+
+PRO = "https://pro-api.coingecko.com/api/v3/onchain"
+PUBLIC = "https://api.geckoterminal.com/api/v2"
+
+
+class CoinGecko:
+    def __init__(self, key=None, min_interval=None):
+        self.key = key if key is not None else os.environ.get("COINGECKO_API_KEY", "")
+        self.base = PRO if self.key else PUBLIC
+        self.min_interval = min_interval if min_interval is not None else (0.15 if self.key else 2.1)
+        self._last = 0.0
+        self.calls = 0
+
+    def get(self, path, **params):
+        url = self.base + path + ("?" + urllib.parse.urlencode(params) if params else "")
+        headers = {"Accept": "application/json", "User-Agent": "netyield/0.1"}
+        if self.key:
+            headers["x-cg-pro-api-key"] = self.key
+        for attempt in range(5):
+            wait = self.min_interval - (time.time() - self._last)
+            if wait > 0:
+                time.sleep(wait)
+            self._last = time.time()
+            self.calls += 1
+            try:
+                with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30) as r:
+                    return json.load(r)
+            except urllib.error.HTTPError as e:
+                if e.code == 429 or e.code >= 500:
+                    time.sleep(5 * (attempt + 1))
+                    continue
+                raise
+        raise RuntimeError(f"CoinGecko request failed after retries: {path}")
+
+    def top_pools(self, network="solana", pages=10, sort="h24_volume_usd_desc"):
+        """Yield pool dicts sorted by 24h volume. 20 pools per page (public API)."""
+        for page in range(1, pages + 1):
+            data = self.get(f"/networks/{network}/pools", page=page, sort=sort, include="base_token,quote_token,dex")
+            rows = data.get("data") or []
+            if not rows:
+                return
+            for row in rows:
+                yield row
