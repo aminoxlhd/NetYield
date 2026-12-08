@@ -18,7 +18,7 @@ How each DEX is read (layouts from the programs' published source):
 NFT positions (Orca, Raydium CLMM, DAMM v2) belong to whoever holds the position NFT; owners come from the
 DAS getAssetBatch method (Helius).
 """
-import base64, hashlib, json, math, os, struct, time, urllib.request
+import base64, hashlib, json, os, struct, time, urllib.request
 from collections import defaultdict
 
 from .fees import ORCA, RAY_CLMM, RAY_AMM_V4, RAY_CPMM, DLMM, PUMPSWAP, DAMM_V2, b58encode

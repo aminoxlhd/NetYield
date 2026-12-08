@@ -1,5 +1,6 @@
 {
   "buildCommand": "",
   "outputDirectory": "site",
+  "functions": {"api/lookup.py": {"maxDuration": 60, "includeFiles": "netyield/**"}},
   "headers": [{"source": "/scan.json", "headers": [{"key": "Cache-Control", "value": "public, max-age=300"}]}]
 }

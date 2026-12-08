@@ -28,6 +28,78 @@ def f(x):
         return None
 
 
+def pool_row(row):
+    """One CoinGecko pool object -> our pool dict."""
+    a = row["attributes"]
+    return {
+        "address": a["address"],
+        "name": a["name"],
+        "dex": row["relationships"]["dex"]["data"]["id"],
+        "tvl_usd": f(a.get("reserve_in_usd")),
+        "volume_24h_usd": f((a.get("volume_usd") or {}).get("h24")),
+        "price_change_24h": f((a.get("price_change_percentage") or {}).get("h24")),
+        "pool_created_at": a.get("pool_created_at"),
+        "cg_fee_pct": f(a.get("pool_fee_percentage")),
+        "fdv_usd": f(a.get("fdv_usd")),
+        "base_price_native": f(a.get("base_token_price_native_currency")),
+        "base_price_usd": f(a.get("base_token_price_usd")),
+    }
+
+
+def apply_fee(p, fees):
+    """Set swap_fee, lp_share, fee_source and 24h fee APY from pool_fees() output (or CoinGecko's fee)."""
+    if p["address"] in fees:
+        fee, share, method = fees[p["address"]]
+    elif p["cg_fee_pct"] is not None:
+        fee, share, method = p["cg_fee_pct"] / 100, 1.0, "coingecko:pool_fee_percentage"
+    elif p["dex"] in NO_PUBLIC_LP:
+        fee, share, method = None, None, "no public LP (prop AMM / order book)"
+    else:
+        fee, share, method = None, None, "unknown"
+    p.update(swap_fee=fee, lp_share=share, fee_source=method)
+    if p["address"] in getattr(pool_fees, "dlmm_fee_now", {}):
+        p["dlmm_fee_now"] = pool_fees.dlmm_fee_now[p["address"]]
+    p["fee_apy_pct"] = fee_apy(p["volume_24h_usd"], fee * share if fee is not None else None, p["tvl_usd"])
+
+
+def add_history(cg, p, days=7):
+    """7-day (or since-launch) fees, IL and net for one pool with a known fee; updates p."""
+    try:
+        h = pool_history(cg, p["address"], days)
+        p["window"] = f"{days}d"
+        if h["price_ratio"] is None or not h["days_used"]:
+            h = young_pool_history(cg, p["address"])
+            p["window"] = "since launch (<1d, hourly)"
+    except Exception as e:  # one bad pool must not stop the scan
+        p["history_error"] = str(e)[:120]
+        return
+    lp_fee = p["swap_fee"] * p["lp_share"]
+    p["vol_avg_7d_usd"] = h["vol_avg_usd"]
+    p["fee_apy_7d_pct"] = fee_apy(h["vol_avg_usd"], lp_fee, p["tvl_usd"])
+    p["price_ratio_7d"] = h["price_ratio"]
+    p["il_7d_pct"] = h["il_fraction"] * 100 if h["il_fraction"] is not None else None
+    span = h.get("il_span_days")
+    p["window_days"] = round(span, 3) if span else None
+    p["il_apy_pct"] = il_apy(h["il_fraction"], span)
+    # What an LP who joined at the start of the window got: fees for the window plus IL.
+    if p["fee_apy_7d_pct"] is not None and h["il_fraction"] is not None and span:
+        fee_window = p["fee_apy_7d_pct"] / 365 * span
+        p["net_window_pct"] = fee_window + h["il_fraction"] * 100
+        p["net_per_day_pct"] = p["net_window_pct"] / span
+    # Annualising a few hours or days of a new pool gives silly numbers, so the APY needs ~a week.
+    p["young"] = not span or span < MIN_APY_DAYS
+    p["net_apy_pct"] = None if p["young"] else net_apy(p["fee_apy_7d_pct"], p["il_apy_pct"])
+
+
+def add_risk(cg, p):
+    """Risk level from the CoinGecko pool info endpoint; updates p."""
+    try:
+        info = cg.get(f"/networks/solana/pools/{p['address']}/info").get("data") or []
+        p["risk"], p["risk_reasons"], p["token"] = assess(info, p["tvl_usd"], p["pool_created_at"])
+    except Exception as e:
+        p["risk"], p["risk_reasons"] = "UNKNOWN", [f"pool info unavailable: {str(e)[:80]}"]
+
+
 def scan(pages=10, min_tvl=10_000, cg=None, rpc=None, history_top=150, days=7, dex_min_volume=1_000, workers=6):
     cg = cg or CoinGecko()
     pools = []
@@ -43,20 +115,7 @@ def scan(pages=10, min_tvl=10_000, cg=None, rpc=None, history_top=150, days=7, d
         if row["attributes"]["address"] in seen:
             continue
         seen.add(row["attributes"]["address"])
-        a = row["attributes"]
-        pools.append({
-            "address": a["address"],
-            "name": a["name"],
-            "dex": row["relationships"]["dex"]["data"]["id"],
-            "tvl_usd": f(a.get("reserve_in_usd")),
-            "volume_24h_usd": f((a.get("volume_usd") or {}).get("h24")),
-            "price_change_24h": f((a.get("price_change_percentage") or {}).get("h24")),
-            "pool_created_at": a.get("pool_created_at"),
-            "cg_fee_pct": f(a.get("pool_fee_percentage")),
-            "fdv_usd": f(a.get("fdv_usd")),
-            "base_price_native": f(a.get("base_token_price_native_currency")),
-            "base_price_usd": f(a.get("base_token_price_usd")),
-        })
+        pools.append(pool_row(row))
     pools = [p for p in pools if (p["tvl_usd"] or 0) >= min_tvl]
     src = "megafilter" if cg.key else "top_pools"
     # market cap in lamports for PumpSwap fee tiers: FDV in USD -> SOL via the base token's SOL price
@@ -66,55 +125,12 @@ def scan(pages=10, min_tvl=10_000, cg=None, rpc=None, history_top=150, days=7, d
             mcap[p["address"]] = int(p["fdv_usd"] * p["base_price_native"] / p["base_price_usd"] * 1e9)
     fees = pool_fees([p["address"] for p in pools], rpc=rpc, mcap_lamports=mcap)
     for p in pools:
-        if p["address"] in fees:
-            fee, share, method = fees[p["address"]]
-        elif p["cg_fee_pct"] is not None:
-            fee, share, method = p["cg_fee_pct"] / 100, 1.0, "coingecko:pool_fee_percentage"
-        elif p["dex"] in NO_PUBLIC_LP:
-            fee, share, method = None, None, "no public LP (prop AMM / order book)"
-        else:
-            fee, share, method = None, None, "unknown"
-        p.update(swap_fee=fee, lp_share=share, fee_source=method)
-        if p["address"] in getattr(pool_fees, "dlmm_fee_now", {}):
-            p["dlmm_fee_now"] = pool_fees.dlmm_fee_now[p["address"]]
-        p["fee_apy_pct"] = fee_apy(p["volume_24h_usd"], fee * share if fee is not None else None, p["tvl_usd"])
+        apply_fee(p, fees)
     # 7-day view for the pools with a known fee, highest 24h volume first (2 OHLCV calls each)
     ranked = sorted((p for p in pools if p["swap_fee"] is not None), key=lambda p: p["volume_24h_usd"] or 0, reverse=True)
-    def one(p):
-        try:
-            h = pool_history(cg, p["address"], days)
-            p["window"] = f"{days}d"
-            if h["price_ratio"] is None or not h["days_used"]:
-                h = young_pool_history(cg, p["address"])
-                p["window"] = "since launch (<1d, hourly)"
-        except Exception as e:  # one bad pool must not stop the scan
-            p["history_error"] = str(e)[:120]
-            return
-        lp_fee = p["swap_fee"] * p["lp_share"]
-        p["vol_avg_7d_usd"] = h["vol_avg_usd"]
-        p["fee_apy_7d_pct"] = fee_apy(h["vol_avg_usd"], lp_fee, p["tvl_usd"])
-        p["price_ratio_7d"] = h["price_ratio"]
-        p["il_7d_pct"] = h["il_fraction"] * 100 if h["il_fraction"] is not None else None
-        span = h.get("il_span_days")
-        p["window_days"] = round(span, 3) if span else None
-        p["il_apy_pct"] = il_apy(h["il_fraction"], span)
-        # What an LP who joined at the start of the window got: fees for the window plus IL.
-        if p["fee_apy_7d_pct"] is not None and h["il_fraction"] is not None and span:
-            fee_window = p["fee_apy_7d_pct"] / 365 * span
-            p["net_window_pct"] = fee_window + h["il_fraction"] * 100
-            p["net_per_day_pct"] = p["net_window_pct"] / span
-        # Annualising a few hours or days of a new pool gives silly numbers, so the APY needs ~a week.
-        p["young"] = not span or span < MIN_APY_DAYS
-        p["net_apy_pct"] = None if p["young"] else net_apy(p["fee_apy_7d_pct"], p["il_apy_pct"])
     # risk flags for every pool with a fee (1 pool-info call each)
-    def risk(p):
-        try:
-            info = cg.get(f"/networks/solana/pools/{p['address']}/info").get("data") or []
-            p["risk"], p["risk_reasons"], p["token"] = assess(info, p["tvl_usd"], p["pool_created_at"])
-        except Exception as e:
-            p["risk"], p["risk_reasons"] = "UNKNOWN", [f"pool info unavailable: {str(e)[:80]}"]
     with ThreadPoolExecutor(workers) as ex:  # the client's lock keeps the shared rate limit
-        list(ex.map(lambda p: (one(p), risk(p)), ranked[:history_top]))
+        list(ex.map(lambda p: (add_history(cg, p, days), add_risk(cg, p)), ranked[:history_top]))
     pools.sort(key=lambda p: (p.get("net_apy_pct") is not None, p.get("net_apy_pct") or p["fee_apy_pct"] or -1e9), reverse=True)
     return {"generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "provenance": "live", "source": "CoinGecko onchain API + Solana mainnet accounts",
