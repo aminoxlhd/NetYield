@@ -59,6 +59,23 @@ def dlmm_base_fee(data: bytes):
     return base_factor * bin_step * 10 * (10 ** power) / 1e9
 
 
+def dlmm_dynamic_fee(data: bytes):
+    """Base fee + current variable (volatility) fee, capped at 10%.
+
+    variable = variable_fee_control * (volatility_accumulator * bin_step)^2, rounded up
+    to 1e-9 fee units (Meteora lb_clmm get_variable_fee). volatility_accumulator is a
+    snapshot that decays between swaps, so this is the fee right now, not a 24h average.
+    """
+    vfc = struct.unpack_from("<I", data, 16)[0]
+    va = struct.unpack_from("<I", data, 40)[0]
+    bin_step = struct.unpack_from("<H", data, 80)[0]
+    base = dlmm_base_fee(data)
+    var = 0.0
+    if vfc:
+        var = ((vfc * (va * bin_step) ** 2 + 99_999_999_999) // 100_000_000_000) / 1e9
+    return min(base + var, 0.10), base, var
+
+
 def clmm_config_key(data: bytes):
     # PoolState: disc 8, bump 1, amm_config Pubkey @9
     return b58encode(data[9:41])
@@ -109,7 +126,8 @@ def pool_fees(addresses, rpc=None):
             if owner == ORCA:
                 fees[addr] = (orca_fee(data), orca_lp_share(data), "onchain:orca")
             elif owner == DLMM:
-                fees[addr] = (dlmm_base_fee(data), dlmm_lp_share(data), "onchain:dlmm.base_fee")
+                total, base, var = dlmm_dynamic_fee(data)
+                fees[addr] = (total, dlmm_lp_share(data), "onchain:dlmm.base+variable_fee" if var else "onchain:dlmm.base_fee")
             elif owner == RAY_AMM_V4:
                 fees[addr] = (0.0025, 0.88, "fixed:raydium_amm_v4 (0.22% to LPs)")
             elif owner == RAY_CLMM:

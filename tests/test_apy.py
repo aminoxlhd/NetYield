@@ -31,3 +31,35 @@ def test_clmm_config_layout():
 
 def test_b58():
     assert fees.b58encode(bytes(32)) == "1" * 32
+
+
+def test_dlmm_dynamic_fee():
+    b = bytearray(904)
+    struct.pack_into("<H", b, 8, 10000); struct.pack_into("<H", b, 80, 10)  # base 0.1%
+    assert fees.dlmm_dynamic_fee(bytes(b)) == (0.001, 0.001, 0.0)
+    struct.pack_into("<I", b, 16, 7500); struct.pack_into("<I", b, 40, 200000)  # vfc, volatility acc
+    tot, base, var = fees.dlmm_dynamic_fee(bytes(b))
+    assert abs(var - 0.0003) < 1e-12 and abs(tot - 0.0013) < 1e-12
+
+
+def test_net_apy():
+    from netyield.apy import il_apy, net_apy
+    assert abs(il_apy(-0.01, 7) - (-52.142857142857146)) < 1e-9
+    assert net_apy(100.0, -52.0) == 48.0 and net_apy(None, 1) is None
+
+
+class FakeCG:
+    def get(self, path, **kw):
+        day = 86400
+        if kw["currency"] == "usd":
+            rows = [[8 * day - i * day, 0, 0, 0, 1, 1000.0 * (i + 1)] for i in range(8)]
+        else:
+            rows = [[8 * day - i * day, 0, 0, 0, 4.0 if i == 0 else 1.0, 0] for i in range(8)]
+        return {"data": {"attributes": {"ohlcv_list": rows}}}
+
+
+def test_pool_history():
+    from netyield.history import pool_history
+    h = pool_history(FakeCG(), "x", 7)
+    assert h["vol_avg_usd"] == sum(1000.0 * (i + 1) for i in range(1, 8)) / 7
+    assert h["price_ratio"] == 4.0 and abs(h["il_fraction"] + 0.2) < 1e-12 and h["il_span_days"] == 7
