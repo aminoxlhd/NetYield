@@ -1,0 +1,5 @@
+{
+  "buildCommand": "",
+  "outputDirectory": "site",
+  "headers": [{"source": "/scan.json", "headers": [{"key": "Cache-Control", "value": "public, max-age=300"}]}]
+}
