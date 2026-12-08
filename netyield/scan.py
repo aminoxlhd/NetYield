@@ -25,7 +25,12 @@ def f(x):
 def scan(pages=10, min_tvl=10_000, cg=None, rpc=None, history_top=150, days=7):
     cg = cg or CoinGecko()
     pools = []
-    for row in cg.top_pools(pages=pages):
+    rows = cg.megafilter(max_pages=pages, reserve_min=min_tvl) if cg.key else cg.top_pools(pages=pages)
+    seen = set()
+    for row in rows:
+        if row["attributes"]["address"] in seen:
+            continue
+        seen.add(row["attributes"]["address"])
         a = row["attributes"]
         pools.append({
             "address": a["address"],
@@ -41,6 +46,7 @@ def scan(pages=10, min_tvl=10_000, cg=None, rpc=None, history_top=150, days=7):
             "base_price_usd": f(a.get("base_token_price_usd")),
         })
     pools = [p for p in pools if (p["tvl_usd"] or 0) >= min_tvl]
+    src = "megafilter" if cg.key else "top_pools"
     # market cap in lamports for PumpSwap fee tiers: FDV in USD -> SOL via the base token's SOL price
     mcap = {}
     for p in pools:
@@ -91,15 +97,15 @@ def scan(pages=10, min_tvl=10_000, cg=None, rpc=None, history_top=150, days=7):
     pools.sort(key=lambda p: (p.get("net_apy_pct") is not None, p.get("net_apy_pct") or p["fee_apy_pct"] or -1e9), reverse=True)
     return {"generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "provenance": "live", "source": "CoinGecko onchain API + Solana mainnet accounts",
-            "coingecko_calls": cg.calls, "pools": pools}
+            "coingecko_calls": cg.calls, "pool_list": src, "pools": pools}
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--pages", type=int, default=10)
-    ap.add_argument("--min-tvl", type=float, default=10_000)
+    ap.add_argument("--pages", type=int, default=40)
+    ap.add_argument("--min-tvl", type=float, default=20_000)
     ap.add_argument("--out", default="data/scan.json")
-    ap.add_argument("--history-top", type=int, default=150)
+    ap.add_argument("--history-top", type=int, default=1000)
     args = ap.parse_args()
     res = scan(args.pages, args.min_tvl, history_top=args.history_top)
     os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)

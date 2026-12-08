@@ -47,3 +47,15 @@ class CoinGecko:
                 return
             for row in rows:
                 yield row
+
+    def megafilter(self, network="solana", max_pages=40, reserve_min=20_000, volume_min=20_000,
+                   sort="h24_volume_usd_desc"):
+        """Pro API megafilter: every pool above the TVL and 24h-volume floors, 20 per page."""
+        for page in range(1, max_pages + 1):
+            data = self.get("/pools/megafilter", networks=network, reserve_in_usd_min=reserve_min,
+                            h24_volume_usd_min=volume_min, sort=sort, page=page, include="dex")
+            rows = data.get("data") or []
+            for row in rows:
+                yield row
+            if len(rows) < 20:
+                return
