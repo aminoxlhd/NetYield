@@ -2,7 +2,8 @@
 
 Usage: python -m netyield.scan --pages 10 --out data/scan.json
 """
-import argparse, json, os, time
+import argparse, itertools, json, os, time
+from concurrent.futures import ThreadPoolExecutor
 from .cg import CoinGecko
 from .fees import pool_fees
 from .apy import fee_apy, il_apy, net_apy
@@ -13,6 +14,10 @@ from .risk import assess
 MIN_APY_DAYS = 6.5
 
 # venues where outsiders cannot add liquidity, so there is no LP APY to show
+# The four DEX families the page has buttons for, by CoinGecko dex id. Every pool of these
+# DEXes above the floors is listed (not just the top by volume). Pump.fun bonding curves
+# have no LPs, so Pump.fun means PumpSwap, its AMM.
+MAIN_DEXES = ["pumpswap", "meteora", "meteora-damm-v2", "orca", "raydium", "raydium-clmm"]
 NO_PUBLIC_LP = {"humidifi", "manifest", "solfi", "tessera", "goonfi", "zerofi", "obric", "phoenix", "openbook"}
 
 
@@ -23,10 +28,16 @@ def f(x):
         return None
 
 
-def scan(pages=10, min_tvl=10_000, cg=None, rpc=None, history_top=150, days=7):
+def scan(pages=10, min_tvl=10_000, cg=None, rpc=None, history_top=150, days=7, dex_min_volume=1_000, workers=6):
     cg = cg or CoinGecko()
     pools = []
-    rows = cg.megafilter(max_pages=pages, reserve_min=min_tvl) if cg.key else cg.top_pools(pages=pages)
+    if cg.key:
+        # top pools of every DEX by volume, then every pool of the main DEXes with some trading
+        rows = itertools.chain(cg.megafilter(max_pages=pages, reserve_min=min_tvl),
+                               *(cg.megafilter(max_pages=200, reserve_min=min_tvl, volume_min=dex_min_volume, dexes=d)
+                                 for d in MAIN_DEXES))
+    else:
+        rows = cg.top_pools(pages=pages)
     seen = set()
     for row in rows:
         if row["attributes"]["address"] in seen:
@@ -69,7 +80,7 @@ def scan(pages=10, min_tvl=10_000, cg=None, rpc=None, history_top=150, days=7):
         p["fee_apy_pct"] = fee_apy(p["volume_24h_usd"], fee * share if fee is not None else None, p["tvl_usd"])
     # 7-day view for the pools with a known fee, highest 24h volume first (2 OHLCV calls each)
     ranked = sorted((p for p in pools if p["swap_fee"] is not None), key=lambda p: p["volume_24h_usd"] or 0, reverse=True)
-    for p in ranked[:history_top]:
+    def one(p):
         try:
             h = pool_history(cg, p["address"], days)
             p["window"] = f"{days}d"
@@ -78,7 +89,7 @@ def scan(pages=10, min_tvl=10_000, cg=None, rpc=None, history_top=150, days=7):
                 p["window"] = "since launch (<1d, hourly)"
         except Exception as e:  # one bad pool must not stop the scan
             p["history_error"] = str(e)[:120]
-            continue
+            return
         lp_fee = p["swap_fee"] * p["lp_share"]
         p["vol_avg_7d_usd"] = h["vol_avg_usd"]
         p["fee_apy_7d_pct"] = fee_apy(h["vol_avg_usd"], lp_fee, p["tvl_usd"])
@@ -96,12 +107,14 @@ def scan(pages=10, min_tvl=10_000, cg=None, rpc=None, history_top=150, days=7):
         p["young"] = not span or span < MIN_APY_DAYS
         p["net_apy_pct"] = None if p["young"] else net_apy(p["fee_apy_7d_pct"], p["il_apy_pct"])
     # risk flags for every pool with a fee (1 pool-info call each)
-    for p in ranked[:history_top]:
+    def risk(p):
         try:
             info = cg.get(f"/networks/solana/pools/{p['address']}/info").get("data") or []
             p["risk"], p["risk_reasons"], p["token"] = assess(info, p["tvl_usd"], p["pool_created_at"])
         except Exception as e:
             p["risk"], p["risk_reasons"] = "UNKNOWN", [f"pool info unavailable: {str(e)[:80]}"]
+    with ThreadPoolExecutor(workers) as ex:  # the client's lock keeps the shared rate limit
+        list(ex.map(lambda p: (one(p), risk(p)), ranked[:history_top]))
     pools.sort(key=lambda p: (p.get("net_apy_pct") is not None, p.get("net_apy_pct") or p["fee_apy_pct"] or -1e9), reverse=True)
     return {"generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "provenance": "live", "source": "CoinGecko onchain API + Solana mainnet accounts",
@@ -111,11 +124,12 @@ def scan(pages=10, min_tvl=10_000, cg=None, rpc=None, history_top=150, days=7):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--pages", type=int, default=40)
-    ap.add_argument("--min-tvl", type=float, default=20_000)
+    ap.add_argument("--min-tvl", type=float, default=10_000)
     ap.add_argument("--out", default="data/scan.json")
-    ap.add_argument("--history-top", type=int, default=1000)
+    ap.add_argument("--history-top", type=int, default=5000)
+    ap.add_argument("--min-volume", type=float, default=1_000, help="24h volume floor for the per-DEX lists")
     args = ap.parse_args()
-    res = scan(args.pages, args.min_tvl, history_top=args.history_top)
+    res = scan(args.pages, args.min_tvl, history_top=args.history_top, dex_min_volume=args.min_volume)
     os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     json.dump(res, open(args.out, "w"), indent=1)
     known = [p for p in res["pools"] if p["fee_apy_pct"] is not None]

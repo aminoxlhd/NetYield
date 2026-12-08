@@ -3,7 +3,7 @@
 Uses the CoinGecko Pro API when COINGECKO_API_KEY is set, otherwise the
 public GeckoTerminal API (30 calls/min). Data by CoinGecko API.
 """
-import json, os, time, urllib.request, urllib.parse
+import json, os, threading, time, urllib.request, urllib.parse
 
 PRO = "https://pro-api.coingecko.com/api/v3/onchain"
 PUBLIC = "https://api.geckoterminal.com/api/v2"
@@ -16,6 +16,7 @@ class CoinGecko:
         self.min_interval = min_interval if min_interval is not None else (0.15 if self.key else 2.1)
         self._last = 0.0
         self.calls = 0
+        self._lock = threading.Lock()  # shared rate limit when pools are fetched in parallel
 
     def get(self, path, **params):
         url = self.base + path + ("?" + urllib.parse.urlencode(params) if params else "")
@@ -23,11 +24,12 @@ class CoinGecko:
         if self.key:
             headers["x-cg-pro-api-key"] = self.key
         for attempt in range(5):
-            wait = self.min_interval - (time.time() - self._last)
-            if wait > 0:
-                time.sleep(wait)
-            self._last = time.time()
-            self.calls += 1
+            with self._lock:
+                wait = self.min_interval - (time.time() - self._last)
+                if wait > 0:
+                    time.sleep(wait)
+                self._last = time.time()
+                self.calls += 1
             try:
                 with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30) as r:
                     return json.load(r)
@@ -49,11 +51,12 @@ class CoinGecko:
                 yield row
 
     def megafilter(self, network="solana", max_pages=40, reserve_min=20_000, volume_min=20_000,
-                   sort="h24_volume_usd_desc"):
+                   sort="h24_volume_usd_desc", dexes=None):
         """Pro API megafilter: every pool above the TVL and 24h-volume floors, 20 per page."""
+        extra = {"dexes": dexes} if dexes else {}
         for page in range(1, max_pages + 1):
             data = self.get("/pools/megafilter", networks=network, reserve_in_usd_min=reserve_min,
-                            h24_volume_usd_min=volume_min, sort=sort, page=page, include="dex")
+                            h24_volume_usd_min=volume_min, sort=sort, page=page, include="dex", **extra)
             rows = data.get("data") or []
             for row in rows:
                 yield row
