@@ -77,3 +77,25 @@ def test_pump_fee_tiers():
     assert fees.pump_fees_for(cfg, True, 10 * 10**9) == (2, 93, 30)
     assert fees.pump_fees_for(cfg, True, 500 * 10**9) == (20, 5, 95)
     assert fees.pump_fees_for(cfg, True) == (20, 5, 95)
+
+
+def test_damm_v2_layout():
+    b = bytearray(1112)
+    struct.pack_into("<QB", b, 8, 2_500_000, 0); b[48] = 20
+    assert fees.damm_v2_fee(bytes(b)) == 0.0025 and abs(fees.damm_v2_lp_share(bytes(b)) - 0.8) < 1e-12
+    struct.pack_into("<QB", b, 8, 500_000_000, 0); struct.pack_into("<H", b, 22, 100); struct.pack_into("<Q", b, 32, 4_975_000)
+    assert abs(fees.damm_v2_fee(bytes(b)) - 0.0025) < 1e-12  # linear schedule 50% -> 0.25%
+
+
+def test_risk():
+    import datetime as dt
+    from netyield.risk import assess
+    now = dt.datetime(2026, 12, 10, tzinfo=dt.timezone.utc)
+    tok = {"type": "token", "attributes": {"address": "X", "symbol": "X", "mint_authority": "no", "freeze_authority": "no",
+                                           "holders": {"count": 9, "distribution_percentage": {"top_10": "12"}}, "gt_score": 80}}
+    sol = {"type": "token", "attributes": {"address": "So11111111111111111111111111111111111111112", "symbol": "SOL",
+                                           "holders": {"distribution_percentage": {"top_10": "99"}}}}
+    assert assess([tok, sol], 100_000, "2026-11-01T00:00:00Z", now)[0] == "LOW"
+    tok["attributes"]["freeze_authority"] = "yes"
+    lvl, why, _ = assess([tok, sol], 100_000, "2026-12-09T20:00:00Z", now)
+    assert lvl == "HIGH" and any("freeze" in w for w in why) and any("hours old" in w for w in why)

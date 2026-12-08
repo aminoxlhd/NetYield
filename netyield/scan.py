@@ -7,6 +7,7 @@ from .cg import CoinGecko
 from .fees import pool_fees
 from .apy import fee_apy, il_apy, net_apy
 from .history import pool_history, young_pool_history
+from .risk import assess
 
 
 MIN_APY_DAYS = 6.5
@@ -94,6 +95,13 @@ def scan(pages=10, min_tvl=10_000, cg=None, rpc=None, history_top=150, days=7):
         # Annualising a few hours or days of a new pool gives silly numbers, so the APY needs ~a week.
         p["young"] = not span or span < MIN_APY_DAYS
         p["net_apy_pct"] = None if p["young"] else net_apy(p["fee_apy_7d_pct"], p["il_apy_pct"])
+    # risk flags for every pool with a fee (1 pool-info call each)
+    for p in ranked[:history_top]:
+        try:
+            info = cg.get(f"/networks/solana/pools/{p['address']}/info").get("data") or []
+            p["risk"], p["risk_reasons"], p["token"] = assess(info, p["tvl_usd"], p["pool_created_at"])
+        except Exception as e:
+            p["risk"], p["risk_reasons"] = "UNKNOWN", [f"pool info unavailable: {str(e)[:80]}"]
     pools.sort(key=lambda p: (p.get("net_apy_pct") is not None, p.get("net_apy_pct") or p["fee_apy_pct"] or -1e9), reverse=True)
     return {"generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "provenance": "live", "source": "CoinGecko onchain API + Solana mainnet accounts",

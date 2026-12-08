@@ -14,6 +14,7 @@ RAY_AMM_V4 = "675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8"
 RAY_CPMM = "CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C"
 DLMM = "LBUZKhRxPF3XUpBCjp4YzTKgLccjZhTSDM9YuVaPwxo"
 PUMPSWAP = "pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA"
+DAMM_V2 = "cpamdpZCGKUy5JxQXB4dcpGPiikHawvSWAd6mEn1sGG"
 # Pump fee program config for PumpSwap: PDA(["fee_config", PUMPSWAP], pfeeUxB6jkeY1Hxd7CsFCAjcbHA9rWtchMGdZ6VojVZ)
 PUMP_FEE_CONFIG = "5PHirr8joyTMp9JMm6nW7hNDVyEYdkzDqazxPD7RaTjx"
 DEFAULT_PUBKEY = bytes(32)
@@ -155,6 +156,26 @@ def pumpswap_is_canonical(data: bytes):
     return len(data) >= 243 and data[211:243] != DEFAULT_PUBKEY
 
 
+def damm_v2_fee(data: bytes):
+    """Pool.pool_fees.base_fee: cliff_fee_numerator u64 @8 (/1e9), fee_scheduler_mode u8 @16,
+    number_of_period u16 @22, period_frequency u64 @24, reduction_factor u64 @32.
+    With a fee schedule the fee falls from the cliff over number_of_period periods; the floor
+    (end of schedule) is returned, which is what an LP gets once the launch window has passed.
+    The dynamic (volatility) part is ignored, so like DLMM this is a floor."""
+    cliff, mode = struct.unpack_from("<QB", data, 8)
+    nper = struct.unpack_from("<H", data, 22)[0]
+    red = struct.unpack_from("<Q", data, 32)[0]
+    fee = cliff
+    if nper and red:
+        fee = cliff - red * nper if mode == 0 else cliff * (1 - red / 1e4) ** nper
+    return max(fee, 0) / 1e9
+
+
+def damm_v2_lp_share(data: bytes):
+    # protocol_fee_percent u8 @48 (percent of the trading fee; referral is paid out of it)
+    return 1 - data[48] / 100
+
+
 def pool_fees(addresses, rpc=None, mcap_lamports=None):
     """Return {pool: (swap_fee, lp_share, method)}; LP earns swap_fee * lp_share."""
     rpc = rpc or Rpc()
@@ -173,6 +194,8 @@ def pool_fees(addresses, rpc=None, mcap_lamports=None):
                 dyn[addr] = total
             elif owner == RAY_AMM_V4:
                 fees[addr] = (0.0025, 0.88, "fixed:raydium_amm_v4 (0.22% to LPs)")
+            elif owner == DAMM_V2:
+                fees[addr] = (damm_v2_fee(data), damm_v2_lp_share(data), "onchain:damm_v2.base_fee (floor)")
             elif owner == PUMPSWAP:
                 pump.append((addr, pumpswap_is_canonical(data)))
             elif owner == RAY_CLMM:
