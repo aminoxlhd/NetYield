@@ -162,7 +162,6 @@ def token_accounts(rpc, wallet):
 
 def lookup_wallet(address, cg, rpc):
     held = token_accounts(rpc, address)
-    found = []  # (pool, kind, value_or_share info)
     # 1) position NFTs: Orca, Raydium CLMM, DAMM v2 positions live at PDA("position", nft_mint)
     nfts = [t["mint"] for t in held if t["amount"] == 1 and t["decimals"] == 0]
     cand = {}

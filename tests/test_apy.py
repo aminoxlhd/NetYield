@@ -116,3 +116,14 @@ def test_u128():
     from netyield.lps import u128
     b = (5).to_bytes(8, "little") + (1).to_bytes(8, "little")
     assert u128(b, 0) == 5 + (1 << 64)
+
+
+def test_pda_and_curve():
+    from netyield.lookup import position_pda, b58decode
+    from netyield.fees import ORCA, RAY_CLMM, DAMM_V2, b58encode
+    # real mainnet positions (checked 2026-12-08): PDA("position", nft_mint)
+    assert position_pda(ORCA, "C4hKN5dcaQXrThRVEcZ2tDqWHPe58PFjUZkbpmEEL8sd") == "19r8Jmiq9iPTPQjw27khEVbBd8jKHP5qecHKye7pHac"
+    assert position_pda(RAY_CLMM, "84Zg7QJzMcHmrcfbCe2K23hzArzQbLx8fieNLgEYc5Dv") == "6ReyyXGTSqVxhCCNYcGSXZtWy2hJJn8vk1s6qxhCe8xH"
+    assert position_pda(DAMM_V2, "CdzNeW8JXvyzATsgzV1pJcD17PfZVoadWVktW1RyPu7i") == "2cYu2LQwGhxGt9K4VToWWxgm2rzz2gZLTfaYF5zYt8CX"
+    a = "45ADcnEoJHRWQxHJ7gWr4xqDtAemvrM6DszrsLkZaPa9"
+    assert b58encode(b58decode(a)) == a
