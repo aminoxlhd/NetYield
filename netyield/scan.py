@@ -6,7 +6,13 @@ import argparse, json, os, time
 from .cg import CoinGecko
 from .fees import pool_fees
 from .apy import fee_apy, il_apy, net_apy
-from .history import pool_history
+from .history import pool_history, young_pool_history
+
+
+MIN_APY_DAYS = 6.5
+
+# venues where outsiders cannot add liquidity, so there is no LP APY to show
+NO_PUBLIC_LP = {"humidifi", "manifest", "solfi", "tessera", "goonfi", "zerofi", "obric", "phoenix", "openbook"}
 
 
 def f(x):
@@ -30,23 +36,39 @@ def scan(pages=10, min_tvl=10_000, cg=None, rpc=None, history_top=150, days=7):
             "price_change_24h": f((a.get("price_change_percentage") or {}).get("h24")),
             "pool_created_at": a.get("pool_created_at"),
             "cg_fee_pct": f(a.get("pool_fee_percentage")),
+            "fdv_usd": f(a.get("fdv_usd")),
+            "base_price_native": f(a.get("base_token_price_native_currency")),
+            "base_price_usd": f(a.get("base_token_price_usd")),
         })
     pools = [p for p in pools if (p["tvl_usd"] or 0) >= min_tvl]
-    fees = pool_fees([p["address"] for p in pools], rpc=rpc)
+    # market cap in lamports for PumpSwap fee tiers: FDV in USD -> SOL via the base token's SOL price
+    mcap = {}
+    for p in pools:
+        if p["fdv_usd"] and p["base_price_native"] and p["base_price_usd"]:
+            mcap[p["address"]] = int(p["fdv_usd"] * p["base_price_native"] / p["base_price_usd"] * 1e9)
+    fees = pool_fees([p["address"] for p in pools], rpc=rpc, mcap_lamports=mcap)
     for p in pools:
         if p["address"] in fees:
             fee, share, method = fees[p["address"]]
         elif p["cg_fee_pct"] is not None:
             fee, share, method = p["cg_fee_pct"] / 100, 1.0, "coingecko:pool_fee_percentage"
+        elif p["dex"] in NO_PUBLIC_LP:
+            fee, share, method = None, None, "no public LP (prop AMM / order book)"
         else:
             fee, share, method = None, None, "unknown"
         p.update(swap_fee=fee, lp_share=share, fee_source=method)
+        if p["address"] in getattr(pool_fees, "dlmm_fee_now", {}):
+            p["dlmm_fee_now"] = pool_fees.dlmm_fee_now[p["address"]]
         p["fee_apy_pct"] = fee_apy(p["volume_24h_usd"], fee * share if fee is not None else None, p["tvl_usd"])
     # 7-day view for the pools with a known fee, highest 24h volume first (2 OHLCV calls each)
     ranked = sorted((p for p in pools if p["swap_fee"] is not None), key=lambda p: p["volume_24h_usd"] or 0, reverse=True)
     for p in ranked[:history_top]:
         try:
             h = pool_history(cg, p["address"], days)
+            p["window"] = f"{days}d"
+            if h["price_ratio"] is None or not h["days_used"]:
+                h = young_pool_history(cg, p["address"])
+                p["window"] = "since launch (<1d, hourly)"
         except Exception as e:  # one bad pool must not stop the scan
             p["history_error"] = str(e)[:120]
             continue
@@ -55,8 +77,17 @@ def scan(pages=10, min_tvl=10_000, cg=None, rpc=None, history_top=150, days=7):
         p["fee_apy_7d_pct"] = fee_apy(h["vol_avg_usd"], lp_fee, p["tvl_usd"])
         p["price_ratio_7d"] = h["price_ratio"]
         p["il_7d_pct"] = h["il_fraction"] * 100 if h["il_fraction"] is not None else None
-        p["il_apy_pct"] = il_apy(h["il_fraction"], h.get("il_span_days"))
-        p["net_apy_pct"] = net_apy(p["fee_apy_7d_pct"], p["il_apy_pct"])
+        span = h.get("il_span_days")
+        p["window_days"] = round(span, 3) if span else None
+        p["il_apy_pct"] = il_apy(h["il_fraction"], span)
+        # What an LP who joined at the start of the window got: fees for the window plus IL.
+        if p["fee_apy_7d_pct"] is not None and h["il_fraction"] is not None and span:
+            fee_window = p["fee_apy_7d_pct"] / 365 * span
+            p["net_window_pct"] = fee_window + h["il_fraction"] * 100
+            p["net_per_day_pct"] = p["net_window_pct"] / span
+        # Annualising a few hours or days of a new pool gives silly numbers, so the APY needs ~a week.
+        p["young"] = not span or span < MIN_APY_DAYS
+        p["net_apy_pct"] = None if p["young"] else net_apy(p["fee_apy_7d_pct"], p["il_apy_pct"])
     pools.sort(key=lambda p: (p.get("net_apy_pct") is not None, p.get("net_apy_pct") or p["fee_apy_pct"] or -1e9), reverse=True)
     return {"generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "provenance": "live", "source": "CoinGecko onchain API + Solana mainnet accounts",
@@ -75,6 +106,10 @@ def main():
     json.dump(res, open(args.out, "w"), indent=1)
     known = [p for p in res["pools"] if p["fee_apy_pct"] is not None]
     print(f"{len(res['pools'])} pools, {len(known)} with fee, {res['coingecko_calls']} CoinGecko calls")
+    young = [p for p in res["pools"] if p.get("young") and p.get("net_per_day_pct") is not None]
+    print(f"{len(young)} young pools (<{MIN_APY_DAYS} days of history): net per day, best first")
+    for p in sorted(young, key=lambda p: p["net_per_day_pct"], reverse=True)[:8]:
+        print(f"  {p['net_per_day_pct']:8.1f}%/day over {p['window_days']*24:5.1f}h  IL {p['il_7d_pct']:7.1f}%  {p['name'][:20]:20} tvl ${p['tvl_usd']:,.0f}")
     for p in [p for p in res["pools"] if p.get("net_apy_pct") is not None][:20]:
         print(f"net {p['net_apy_pct']:9.1f}%  fee7d {p['fee_apy_7d_pct'] or 0:8.1f}%  IL {p['il_apy_pct']:9.1f}%  {p['name'][:20]:20} {p['dex']:15} fee {p['swap_fee']*100:.3f}% tvl ${p['tvl_usd']:,.0f}")
 

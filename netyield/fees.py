@@ -13,6 +13,10 @@ RAY_CLMM = "CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaW7grrKgrWqK"
 RAY_AMM_V4 = "675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8"
 RAY_CPMM = "CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C"
 DLMM = "LBUZKhRxPF3XUpBCjp4YzTKgLccjZhTSDM9YuVaPwxo"
+PUMPSWAP = "pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA"
+# Pump fee program config for PumpSwap: PDA(["fee_config", PUMPSWAP], pfeeUxB6jkeY1Hxd7CsFCAjcbHA9rWtchMGdZ6VojVZ)
+PUMP_FEE_CONFIG = "5PHirr8joyTMp9JMm6nW7hNDVyEYdkzDqazxPD7RaTjx"
+DEFAULT_PUBKEY = bytes(32)
 
 ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 
@@ -116,26 +120,76 @@ def cpmm_lp_share(cfg: bytes):
     return 1 - (struct.unpack_from("<Q", cfg, 20)[0] + struct.unpack_from("<Q", cfg, 28)[0]) / 1e6
 
 
-def pool_fees(addresses, rpc=None):
+def pump_fee_config(data: bytes):
+    """FeeConfig: disc 8, bump 1, admin 32, flat Fees{lp,protocol,creator u64 bps} @41,
+    Vec<FeeTier{market_cap_lamports_threshold u128, Fees}> @65. Returns (flat, tiers asc)."""
+    flat = struct.unpack_from("<3Q", data, 41)
+    n = struct.unpack_from("<I", data, 65)[0]
+    tiers, o = [], 69
+    for _ in range(n):
+        th = int.from_bytes(data[o:o + 16], "little")
+        tiers.append((th, struct.unpack_from("<3Q", data, o + 16)))
+        o += 40
+    return flat, sorted(tiers)
+
+
+def pump_fees_for(cfg, canonical, mcap_lamports=None):
+    """(lp, protocol, creator) bps. Canonical pump.fun pools use the market-cap tiers;
+    other PumpSwap pools pay the flat fees. Unknown market cap -> tier above the first
+    threshold (graduated coins start above it)."""
+    flat, tiers = cfg
+    if not canonical or not tiers:
+        return flat
+    if mcap_lamports is None:
+        return tiers[1][1] if len(tiers) > 1 else tiers[0][1]
+    fees = tiers[0][1]
+    for th, f in tiers:
+        if mcap_lamports >= th:
+            fees = f
+    return fees
+
+
+def pumpswap_is_canonical(data: bytes):
+    # Pool: disc 8, bump 1, index u16, creator, base_mint, quote_mint, lp_mint, base_ta, quote_ta (32 each),
+    # lp_supply u64, coin_creator Pubkey @211 (non-default for pools migrated from pump.fun)
+    return len(data) >= 243 and data[211:243] != DEFAULT_PUBKEY
+
+
+def pool_fees(addresses, rpc=None, mcap_lamports=None):
     """Return {pool: (swap_fee, lp_share, method)}; LP earns swap_fee * lp_share."""
     rpc = rpc or Rpc()
     accts = rpc.accounts(list(addresses))
-    fees, need_cfg = {}, {}
+    fees, need_cfg, pump = {}, {}, []
+    dyn = {}
     for addr, (owner, data) in accts.items():
         try:
             if owner == ORCA:
                 fees[addr] = (orca_fee(data), orca_lp_share(data), "onchain:orca")
             elif owner == DLMM:
+                # The variable part is a snapshot of current volatility and swings from swap to swap,
+                # so the APY uses the base fee (a floor); the fee right now is kept for display.
                 total, base, var = dlmm_dynamic_fee(data)
-                fees[addr] = (total, dlmm_lp_share(data), "onchain:dlmm.base+variable_fee" if var else "onchain:dlmm.base_fee")
+                fees[addr] = (base, dlmm_lp_share(data), "onchain:dlmm.base_fee (floor)")
+                dyn[addr] = total
             elif owner == RAY_AMM_V4:
                 fees[addr] = (0.0025, 0.88, "fixed:raydium_amm_v4 (0.22% to LPs)")
+            elif owner == PUMPSWAP:
+                pump.append((addr, pumpswap_is_canonical(data)))
             elif owner == RAY_CLMM:
                 need_cfg[addr] = (clmm_config_key(data), clmm_config_fee, clmm_lp_share, "onchain:raydium_clmm.amm_config")
             elif owner == RAY_CPMM:
                 need_cfg[addr] = (cpmm_config_key(data), cpmm_config_fee, cpmm_lp_share, "onchain:raydium_cpmm.amm_config")
         except (struct.error, IndexError):
             continue
+    if pump:
+        cfg_acct = rpc.accounts([PUMP_FEE_CONFIG]).get(PUMP_FEE_CONFIG)
+        if cfg_acct:
+            cfg = pump_fee_config(cfg_acct[1])
+            for addr, canonical in pump:
+                lp, prot, cr = pump_fees_for(cfg, canonical, (mcap_lamports or {}).get(addr))
+                total = (lp + prot + cr) / 1e4
+                if total > 0:
+                    fees[addr] = (total, lp / 1e4 / total, "onchain:pumpswap.fee_config" + (".tier" if canonical else ".flat"))
     if need_cfg:
         cfgs = rpc.accounts(sorted({v[0] for v in need_cfg.values()}))
         for addr, (cfg, fee_fn, share_fn, method) in need_cfg.items():
@@ -145,4 +199,5 @@ def pool_fees(addresses, rpc=None):
                     fees[addr] = (fee_fn(data), share_fn(data), method)
                 except struct.error:
                     pass
+    pool_fees.dlmm_fee_now = dyn
     return fees

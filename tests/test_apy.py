@@ -63,3 +63,17 @@ def test_pool_history():
     h = pool_history(FakeCG(), "x", 7)
     assert h["vol_avg_usd"] == sum(1000.0 * (i + 1) for i in range(1, 8)) / 7
     assert h["price_ratio"] == 4.0 and abs(h["il_fraction"] + 0.2) < 1e-12 and h["il_span_days"] == 7
+
+
+def test_pump_fee_tiers():
+    b = bytearray(69 + 40 * 2)
+    struct.pack_into("<3Q", b, 41, 25, 5, 0)
+    struct.pack_into("<I", b, 65, 2)
+    b[69:85] = (0).to_bytes(16, "little"); struct.pack_into("<3Q", b, 85, 2, 93, 30)
+    b[109:125] = (420 * 10**9).to_bytes(16, "little"); struct.pack_into("<3Q", b, 125, 20, 5, 95)
+    cfg = fees.pump_fee_config(bytes(b))
+    assert cfg[0] == (25, 5, 0) and len(cfg[1]) == 2
+    assert fees.pump_fees_for(cfg, False) == (25, 5, 0)
+    assert fees.pump_fees_for(cfg, True, 10 * 10**9) == (2, 93, 30)
+    assert fees.pump_fees_for(cfg, True, 500 * 10**9) == (20, 5, 95)
+    assert fees.pump_fees_for(cfg, True) == (20, 5, 95)

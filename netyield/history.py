@@ -6,8 +6,8 @@ Daily candles, newest first: [timestamp, open, high, low, close, volume].
 from .apy import full_range_il
 
 
-def _candles(cg, address, currency, days):
-    d = cg.get(f"/networks/solana/pools/{address}/ohlcv/day", aggregate=1, limit=days + 1, currency=currency)
+def _candles(cg, address, currency, days, timeframe="day"):
+    d = cg.get(f"/networks/solana/pools/{address}/ohlcv/{timeframe}", aggregate=1, limit=days + 1, currency=currency)
     return ((d.get("data") or {}).get("attributes") or {}).get("ohlcv_list") or []
 
 
@@ -30,5 +30,25 @@ def pool_history(cg, address, days=7):
         if now > 0 and then > 0 and span > 0:
             out["price_ratio"] = now / then
             out["il_fraction"] = full_range_il(now / then)
+            out["il_span_days"] = span
+    return out
+
+
+def young_pool_history(cg, address, hours=24):
+    """For pools younger than a day: hourly candles. Volume is the sum of the full hours seen,
+    scaled to a day; IL uses the first hourly open (the launch price) vs the latest close."""
+    usd = _candles(cg, address, "usd", hours, "hour")
+    tok = _candles(cg, address, "token", hours, "hour")
+    out = {"vol_avg_usd": None, "price_ratio": None, "il_fraction": None, "days_used": 0}
+    full = [c for c in usd[1:] if c and c[5] is not None]
+    if full:
+        out["vol_avg_usd"] = sum(float(c[5]) for c in full) / len(full) * 24
+        out["days_used"] = len(full) / 24
+    if len(tok) >= 2:
+        now, first = float(tok[0][4]), float(tok[-1][1])
+        span = (int(tok[0][0]) + 3600 - int(tok[-1][0])) / 86400
+        if now > 0 and first > 0 and span > 0:
+            out["price_ratio"] = now / first
+            out["il_fraction"] = full_range_il(now / first)
             out["il_span_days"] = span
     return out
