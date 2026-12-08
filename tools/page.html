@@ -44,6 +44,9 @@ footer{padding:8px 24px 20px;color:var(--mut);font-size:12px;max-width:1500px;ma
 .dx:hover{border-color:#3a4766}.dx.on{border-color:var(--acc);background:#1c1636}
 .dx .n{font-weight:800;font-size:16px;display:flex;align-items:center;gap:8px}.dx .c{color:var(--mut);font-size:12px;margin-top:3px}
 .dot{width:10px;height:10px;border-radius:50%;display:inline-block}
+.lpt{width:100%;min-width:0;font-size:12.5px;margin-top:8px}.lpt td,.lpt th{padding:6px 6px;cursor:default}.lpt tr.w{cursor:pointer}.lpt tr.w:hover td{background:#0f1626}
+.addr{font-family:ui-monospace,Menlo,monospace;font-size:12px}.tag{font-size:10.5px;padding:1px 6px;border-radius:5px;border:1px solid var(--line);color:var(--mut);margin-left:6px}
+.wl{grid-column:1/-1}
 .more{margin-top:10px;background:#0d1320;border:1px solid var(--line);border-radius:8px;padding:7px 14px;color:var(--txt);cursor:pointer;font:inherit;font-size:13px}
 @media (max-width:820px){.dexbar{grid-template-columns:repeat(3,minmax(0,1fr))}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.detail{grid-template-columns:minmax(0,1fr)}.v{font-size:20px}header,main{padding-left:16px;padding-right:16px}}
 </style></head><body>
@@ -57,9 +60,9 @@ footer{padding:8px 24px 20px;color:var(--mut);font-size:12px;max-width:1500px;ma
 <div class="card"><h3>IL ate more than half the fees</h3><div class="v r" id="k4">–</div><div class="s">of the pools with positive fee APY</div></div>
 </section>
 <section class="card">
-<div class="tabs"><span class="tab on" data-t="est">Established pools (7 days)</span><span class="tab" data-t="young">New pools (under a week)</span></div>
+<div class="tabs"><span class="tab on" data-t="est">Established pools (7 days)</span><span class="tab" data-t="young">New pools (under a week)</span><span class="tab" data-t="lps">Top LP wallets</span></div>
 <div class="filters">
-<input type="search" id="q" placeholder="Search token, pair or paste a pool / mint address">
+<input type="search" id="q" placeholder="Search token, pair, or paste a pool / mint / wallet address">
 <select id="dex"><option value="">All pool types</option></select>
 <select id="tvl"><option value="0">Any TVL</option><option value="50000" selected>TVL &gt; $50k</option><option value="250000">TVL &gt; $250k</option><option value="1000000">TVL &gt; $1M</option></select>
 <label class="chk"><input type="checkbox" id="hide" checked> Hide high risk</label>
@@ -71,13 +74,15 @@ footer{padding:8px 24px 20px;color:var(--mut);font-size:12px;max-width:1500px;ma
 <section class="detail" id="det" hidden>
 <div class="card"><h3 id="dt"></h3><div id="dbody"></div></div>
 <div class="card"><h3>If you add <input class="amt" id="amt" type="number" value="1000" min="1"> USD</h3><div id="calc"></div></div>
+<div class="card wl" id="plp" hidden><h3>Who provides the liquidity</h3><div id="plpb"></div></div>
 </section>
+<section class="card" id="wal" hidden><h3 id="wt"></h3><div id="wb"></div></section>
 <section class="card"><h3>How the numbers are made</h3>
 <div class="s" style="font-size:13px;line-height:1.6">
 <b>Fee APY</b> = average daily volume × fee that reaches LPs ÷ TVL × 365. Volume and TVL come from CoinGecko's onchain API (pool megafilter and daily OHLCV). The fee tier is read from each pool's own account on Solana (Orca, Meteora DLMM and DAMM v2, Raydium CLMM / CPMM / AMM v4, PumpSwap fee config), and the protocol's cut is taken out.<br>
 <b>Impermanent loss</b> = 2√r ÷ (1+r) − 1, where r is the pair's own price now ÷ 7 days ago (base priced in the quote token, from OHLCV). It is the loss of a full-range position against simply holding.<br>
 <b>Net APY</b> = fee APY − IL, both annualised over the same 7 days. New pools have no week of history, so they show the net return since launch and per day instead.<br>
-Known limits: Meteora DLMM and DAMM v2 use the base fee, so their fee APY is a floor. Concentrated positions earn more fees and take more IL than the pool average. Volumes include bots and wash trading. Past numbers are not a promise.
+Known limits: Meteora DLMM and DAMM v2 use the base fee, so their fee APY is a floor. <b>LP wallets</b> are read from Solana: every position of the pool (Orca, Raydium CLMM, Meteora DLMM and DAMM v2; the owner of a position NFT is its holder) or the 20 largest LP-token holders (PumpSwap, Raydium AMM v4 / CPMM). Each position is valued at today's price, so the share is of the pool's value now, and USD = share × TVL. Only the 300 largest pools that are not high risk are covered. Add / remove history comes from CoinGecko's liquidity events, which cover PumpSwap and Meteora DAMM v2. An address marked program is a vault, locker or other program account, not a person.<br>Concentrated positions earn more fees and take more IL than the pool average. Volumes include bots and wash trading. Past numbers are not a promise.
 </div></section>
 </main>
 <footer>Read-only · no wallet, no signing · <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">Data by CoinGecko API</a> + Solana mainnet accounts · not financial advice</footer>
@@ -87,7 +92,7 @@ const fmtUsd=x=>x==null?'–':x>=1e9?'$'+(x/1e9).toFixed(2)+'B':x>=1e6?'$'+(x/1e
 const pct=(x,d=1)=>x==null?'–':(Math.abs(x)>=1000?Math.round(x).toLocaleString():x.toFixed(d))+'%';
 const sgn=x=>x==null?'m':x>=0?'g':'r';
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-let D=[],tab='est',sortK='net_apy_pct',sortD=-1,sel=null,fam='',lim=200;
+let L=null,W=null,EV={},D=[],tab='est',sortK='net_apy_pct',sortD=-1,sel=null,fam='',lim=200;
 const FAMS=[['','All DEXes','#8b7cf6'],['pump','Pump.fun','#4ade80'],['meteora','Meteora','#f97316'],['orca','Orca','#facc15'],['raydium','Raydium','#38bdf8'],['other','Others','#94a3b8']];
 const famOf=d=>d==='pumpswap'?'pump':d.startsWith('meteora')?'meteora':d.startsWith('orca')?'orca':d.startsWith('raydium')?'raydium':'other';
 const LBL={pumpswap:'PumpSwap',meteora:'Meteora DLMM','meteora-damm-v2':'Meteora DAMM v2',orca:'Orca Whirlpool',raydium:'Raydium AMM v4','raydium-clmm':'Raydium CLMM','raydium-cp':'Raydium CPMM'};
@@ -101,13 +106,38 @@ const COLS={est:[['#',null],['Pool','name'],['DEX · fee',null],['TVL','tvl_usd'
 young:[['#',null],['Pool','name'],['DEX · fee',null],['TVL','tvl_usd'],['Vol 24h','volume_24h_usd'],['Age','window_days'],['IL since launch','il_7d_pct'],['Net since launch','net_window_pct'],['Net / day','net_per_day_pct'],['Risk','risk']]};
 function head(){$('hd').innerHTML=COLS[tab].map(([n,k])=>`<th data-k="${k||''}">${n}${k===sortK?(sortD<0?' ▾':' ▴'):''}</th>`).join('');
  document.querySelectorAll('#hd th').forEach(th=>th.onclick=()=>{const k=th.dataset.k;if(!k)return;sortD=k===sortK?-sortD:-1;sortK=k;render()})}
+const sh=a=>a.slice(0,4)+'…'+a.slice(-4);
+const sol=a=>`<a href="https://solscan.io/account/${a}" target="_blank" rel="noopener">Solscan ↗</a>`;
+const ago=t=>{if(!t)return'';const h=(Date.now()-Date.parse(t))/36e5;return h<48?Math.round(h)+' h ago':Math.round(h/24)+' d ago'};
+function lpRows(){const q=$('q').value.trim().toLowerCase();return Object.entries(W||{}).map(([a,w])=>({a,...w}))
+ .filter(w=>!fam||w.pools.some(p=>famOf(p.dex)===fam)).filter(w=>!q||w.a.toLowerCase()===q||w.pools.some(p=>p.name.toLowerCase().includes(q)))}
+function renderLps(){const R=lpRows();$('hd').innerHTML=['#','Wallet','Biggest position','In our pools (USD)','Pools','Activity'].map(x=>`<th>${x}</th>`).join('');
+ $('more').hidden=R.length<=lim;$('cnt').textContent=W?`${Math.min(R.length,lim)} of ${R.length} wallets · from the 300 largest pools that are not high risk · click a wallet for its portfolio`:'LP data not loaded';
+ $('tb').innerHTML=R.slice(0,lim).map((w,i)=>`<tr data-w="${w.a}"><td class="m">${i+1}</td><td><span class="addr">${sh(w.a)}</span>${w.kind==='program'?'<span class="tag">program</span>':''}</td><td>${esc(w.pools[0].name)} <span class="dex">${esc(lbl(w.pools[0].dex))}</span></td><td class="b">${fmtUsd(w.usd)}</td><td>${w.pools.length}</td><td class="m">${w.activity?w.activity.length+' events':''}</td></tr>`).join('');
+ document.querySelectorAll('#tb tr').forEach(tr=>tr.onclick=()=>wallet(tr.dataset.w))}
+function wallet(a){const w=W&&W[a];$('wal').hidden=false;
+ if(!w){$('wt').innerHTML=`Wallet <span class="addr">${esc(a)}</span>`;$('wb').innerHTML=`<div class="note">No LP position in the pools we cover (300 largest, not high risk). ${sol(esc(a))}</div>`;$('wal').scrollIntoView({behavior:'smooth'});return}
+ $('wt').innerHTML=`Wallet <span class="addr">${a}</span>${w.kind==='program'?'<span class="tag">program account</span>':''} · ${sol(a)} · <a href="https://jup.ag/portfolio/${a}" target="_blank" rel="noopener">Portfolio on Jupiter ↗</a>`;
+ const pr=w.pools.map(p=>{const q=D.find(x=>x.address===p.pool)||{};return `<tr class="w" data-a="${p.pool}"><td><b>${esc(p.name)}</b></td><td><span class="dex">${esc(lbl(p.dex))}</span></td><td>${(p.share*100).toFixed(p.share<0.001?4:2)}%</td><td class="b">${fmtUsd(p.usd)}</td><td>${p.in_range?'<span class="g">in range</span>':'<span class="a">out of range</span>'}</td><td class="${sgn(q.net_apy_pct)}">${q.net_apy_pct!=null?pct(q.net_apy_pct):q.net_per_day_pct!=null?pct(q.net_per_day_pct)+'/d':'–'}</td><td><span class="risk ${q.risk||'UNKNOWN'}">${q.risk||'?'}</span></td></tr>`}).join('');
+ const act=(w.activity||[]).slice(0,20).map(e=>`<tr><td>${esc((e.t||'').slice(0,16).replace('T',' '))} <span class="m">${ago(e.t)}</span></td><td class="${e.kind==='add'?'g':'r'}">${e.kind==='add'?'added':'removed'}</td><td>${esc(e.name)}</td><td>${fmtUsd(e.usd)}</td><td><a href="https://solscan.io/tx/${esc(e.tx)}" target="_blank" rel="noopener">tx ↗</a></td></tr>`).join('');
+ $('wb').innerHTML=`<div class="row"><span class="m">LP value in our pools</span><span class="b">${fmtUsd(w.usd)} in ${w.pools.length} pool${w.pools.length>1?'s':''}</span></div>
+ <div class="tw"><table class="lpt"><thead><tr><th>Pool</th><th>DEX</th><th>Share of pool</th><th>Value</th><th>Range</th><th>Pool net APY</th><th>Risk</th></tr></thead><tbody>${pr}</tbody></table></div>
+ ${act?`<h3 style="margin-top:14px">Recent adds and removes</h3><div class="tw"><table class="lpt"><tbody>${act}</tbody></table></div>`:'<div class="note">No add / remove history: CoinGecko liquidity events cover PumpSwap and Meteora DAMM v2 pools only.</div>'}`;
+ document.querySelectorAll('#wb tr.w').forEach(tr=>tr.onclick=()=>{sel=tr.dataset.a;detail();$('det').scrollIntoView({behavior:'smooth'})});
+ history.replaceState(null,'','#w='+a);$('wal').scrollIntoView({behavior:'smooth'})}
+function poolLps(p){const r=L&&L[p.address];if(!r){$('plp').hidden=!L;$('plpb').innerHTML='<div class="note">Not covered: LP wallets are read for the 300 largest pools that are not high risk.</div>';return}
+ $('plp').hidden=false;const ev=EV[p.address]||[];
+ $('plpb').innerHTML=`<div class="note">${r.positions.toLocaleString()} ${r.basis==='lp_supply'?'LP-token holders read (top 20)':'open positions'}${r.burned_share?` · ${(r.burned_share*100).toFixed(1)}% of the LP is burned (locked forever)`:''}</div>
+ <div class="tw"><table class="lpt"><thead><tr><th>#</th><th>Wallet</th><th>Share</th><th>Value</th><th>Range</th><th>Other pools</th></tr></thead><tbody>${r.lps.map((l,i)=>`<tr class="w" data-w="${l.wallet}"><td class="m">${i+1}</td><td><span class="addr">${sh(l.wallet)}</span>${W&&W[l.wallet]&&W[l.wallet].kind==='program'?'<span class="tag">program</span>':''}</td><td>${(l.share*100).toFixed(l.share<0.001?4:2)}%</td><td class="b">${fmtUsd(l.usd)}</td><td>${l.in_range?'<span class="g">in</span>':'<span class="a">out</span>'}</td><td class="m">${W&&W[l.wallet]?W[l.wallet].pools.length-1:0}</td></tr>`).join('')}</tbody></table></div>
+ ${ev.length?`<h3 style="margin-top:14px">Latest adds and removes</h3><div class="tw"><table class="lpt"><tbody>${ev.slice(0,10).map(e=>`<tr class="w" data-w="${esc(e.wallet)}"><td>${ago(e.t)}</td><td class="${e.kind==='add'?'g':'r'}">${e.kind==='add'?'added':'removed'}</td><td><span class="addr">${sh(e.wallet||'')}</span></td><td>${fmtUsd(e.usd)}</td></tr>`).join('')}</tbody></table></div>`:''}`;
+ document.querySelectorAll('#plpb tr.w').forEach(tr=>tr.onclick=()=>wallet(tr.dataset.w))}
 function rows(){const q=$('q').value.trim().toLowerCase(),dx=$('dex').value,tv=+$('tvl').value,hide=$('hide').checked;
  return D.filter(p=>(tab==='est'?p.net_apy_pct!=null:(p.young&&p.net_window_pct!=null)))
  .filter(p=>!fam||famOf(p.dex)===fam).filter(p=>!dx||p.dex===dx).filter(p=>(p.tvl_usd||0)>=tv).filter(p=>!hide||p.risk!=='HIGH')
  .filter(p=>!q||p.name.toLowerCase().includes(q)||p.address.toLowerCase()===q||(p.token&&String(p.token.address).toLowerCase()===q))
  .sort((a,b)=>{const x=a[sortK],y=b[sortK];if(sortK==='risk'){const o={LOW:0,MED:1,HIGH:2};return sortD*((o[x]??3)-(o[y]??3))}
   if(typeof x==='string')return sortD*x.localeCompare(y);return sortD*((x??-1e18)-(y??-1e18))})}
-function render(){head();const R=rows();$('cnt').textContent=`${Math.min(R.length,lim)} of ${R.length} pools shown · click a row for details`;
+function render(){if(tab==='lps')return renderLps();head();const R=rows();$('cnt').textContent=`${Math.min(R.length,lim)} of ${R.length} pools shown · click a row for details`;
  $('more').hidden=R.length<=lim;$('tb').innerHTML=R.slice(0,lim).map((p,i)=>{const fee=`<span class="dex">${esc(lbl(p.dex))} · ${(p.swap_fee*100).toFixed(p.swap_fee<0.001?3:2)}%</span>`;
   const c=tab==='est'?`<td>${fmtUsd(p.tvl_usd)}</td><td>${fmtUsd(p.volume_24h_usd)}</td><td class="p">${pct(p.fee_apy_7d_pct)}</td><td class="r">${pct(p.il_apy_pct)}</td><td class="b ${sgn(p.net_apy_pct)}">${pct(p.net_apy_pct)}</td>`
    :`<td>${fmtUsd(p.tvl_usd)}</td><td>${fmtUsd(p.volume_24h_usd)}</td><td>${p.window_days<1?(p.window_days*24).toFixed(0)+' h':p.window_days.toFixed(1)+' d'}</td><td class="r">${pct(p.il_7d_pct)}</td><td class="b ${sgn(p.net_window_pct)}">${pct(p.net_window_pct)}</td><td class="${sgn(p.net_per_day_pct)}">${pct(p.net_per_day_pct)}</td>`;
@@ -123,7 +153,7 @@ function detail(){const p=D.find(x=>x.address===sel);if(!p)return;$('det').hidde
   +r('Token',t.symbol?`${esc(t.symbol)} · ${t.holders?Number(t.holders).toLocaleString()+' holders':''} · top 10 ${t.top10_pct==null?'?':t.top10_pct.toFixed(0)+'%'}`:'–')
   +r('Mint / freeze authority',`${esc(t.mint_authority||'?')} / ${esc(t.freeze_authority||'?')}`,(t.mint_authority==='yes'||t.freeze_authority==='yes')?'r':'g')
   +`<div class="row"><span class="m">Risk</span><span class="risk ${p.risk||'UNKNOWN'}">${p.risk||'?'}</span></div>`+(p.risk_reasons&&p.risk_reasons.length?`<ul class="why">${p.risk_reasons.map(w=>`<li>${esc(w)}</li>`).join('')}</ul>`:'');
- calc()}
+ poolLps(p);calc()}
 function calc(){const p=D.find(x=>x.address===sel);if(!p)return;const A=+$('amt').value||0;const r=(k,v,c='')=>`<div class="row"><span>${k}</span><span class="${c}">${v}</span></div>`;const u=x=>(x<0?'-$':'$')+Math.abs(x).toFixed(2);
  if(p.net_apy_pct!=null){const fd=A*p.fee_apy_7d_pct/36500,ild=A*p.il_apy_pct/36500;
   $('calc').innerHTML=r('Fees / day',u(fd),'g')+r('Impermanent loss / day',u(ild),'r')+r('Net / day','<b>'+u(fd+ild)+'</b>',sgn(fd+ild))+r('Net over 30 days','<b>'+u((fd+ild)*30)+'</b>',sgn(fd+ild))+`<div class="note">If the last 7 days repeat. Full-range position, pool-average fees.</div>`}
@@ -133,8 +163,10 @@ function kpis(){const D=B(),E=D.filter(p=>p.net_apy_pct!=null&&p.risk!=='HIGH'),
  $('k2').textContent=f.length?pct(f[Math.floor(f.length/2)],0):'–';$('k3').textContent=E.filter(p=>p.net_apy_pct>0).length;$('k3s').textContent=`of ${E.length} pools not high risk, 7 days`;
  const pos=E.filter(p=>p.fee_apy_7d_pct>0);$('k4').textContent=pos.length?Math.round(100*pos.filter(p=>-p.il_apy_pct>p.fee_apy_7d_pct/2).length/pos.length)+'%':'–'}
 fetch('scan.json').then(r=>r.json()).then(j=>{D=j.pools;$('upd').textContent='Scan '+j.generated_at.replace('T',' ').slice(0,16)+' UTC · '+(j.provenance||'');
- dexbar();opts();kpis();render()})
+ dexbar();opts();kpis();render();
+ fetch('lps.json').then(r=>r.ok?r.json():null).then(j=>{if(!j)return;L=j.pools;W=j.wallets;EV=j.events||{};if(tab==='lps')render();if(sel)detail();const m=location.hash.match(/^#w=(\w+)/);if(m)wallet(m[1])}).catch(()=>{})})
  .catch(e=>{$('upd').textContent='could not load scan.json';});
-document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.remove('on'));t.classList.add('on');tab=t.dataset.t;lim=200;sortK=tab==='est'?'net_apy_pct':'net_per_day_pct';sortD=-1;render()});
-['q','dex','tvl','hide'].forEach(id=>$(id).addEventListener('input',()=>{lim=200;render()}));$('more').onclick=()=>{lim+=200;render()};$('amt').addEventListener('input',calc);
+document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.remove('on'));t.classList.add('on');tab=t.dataset.t;lim=200;$('dex').disabled=$('tvl').disabled=$('hide').disabled=tab==='lps';sortK=tab==='est'?'net_apy_pct':'net_per_day_pct';sortD=-1;render()});
+['q','dex','tvl','hide'].forEach(id=>$(id).addEventListener('input',()=>{lim=200;render()}));
+$('q').addEventListener('change',()=>{const v=$('q').value.trim();if(W&&/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(v)&&!D.some(p=>p.address===v||(p.token&&p.token.address===v)))wallet(v)});$('more').onclick=()=>{lim+=200;render()};$('amt').addEventListener('input',calc);
 </script></body></html>

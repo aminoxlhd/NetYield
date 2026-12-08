@@ -99,3 +99,20 @@ def test_risk():
     tok["attributes"]["freeze_authority"] = "yes"
     lvl, why, _ = assess([tok, sol], 100_000, "2026-12-09T20:00:00Z", now)
     assert lvl == "HIGH" and any("freeze" in w for w in why) and any("hours old" in w for w in why)
+
+
+def test_clmm_value_ranges():
+    from netyield.lps import clmm_value
+    # price 1 (sqrt 1): in-range position holds both tokens, below/above range holds one
+    v_in, inr = clmm_value(1e6, -100, 100, 1.0)
+    assert inr and v_in > 0
+    v_lo, inr_lo = clmm_value(1e6, 100, 200, 1.0)   # range above price: all token0
+    v_hi, inr_hi = clmm_value(1e6, -200, -100, 1.0)  # range below price: all token1
+    assert not inr_lo and not inr_hi and v_lo > 0 and v_hi > 0
+    assert clmm_value(1e6, 10**9, 10**9 + 1, 1.0) == (0.0, False)  # junk ticks are ignored
+
+
+def test_u128():
+    from netyield.lps import u128
+    b = (5).to_bytes(8, "little") + (1).to_bytes(8, "little")
+    assert u128(b, 0) == 5 + (1 << 64)
