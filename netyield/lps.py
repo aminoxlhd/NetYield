@@ -63,7 +63,21 @@ class Rpc:
 
     def gpa(self, program, offset, pool, data_slice, extra=()):
         filters = [{"memcmp": {"offset": offset, "bytes": pool}}, *extra]
-        res = self.call("getProgramAccounts", [program, {"encoding": "base64", "dataSlice": data_slice, "filters": filters}])
+        cfg = {"encoding": "base64", "dataSlice": data_slice, "filters": filters}
+        try:
+            res = self.call("getProgramAccounts", [program, cfg])
+        except RuntimeError as e:
+            if "V2" not in str(e) and "overloaded" not in str(e):
+                raise
+            # Helius asks for the paginated method on big programs
+            res, key = [], None
+            while True:
+                page = self.call("getProgramAccountsV2", [program, {**cfg, "limit": 1000,
+                                                                   **({"paginationKey": key} if key else {})}])
+                res += page.get("accounts") or []
+                key = page.get("paginationKey")
+                if not key:
+                    break
         return [(a["pubkey"], base64.b64decode(a["account"]["data"][0])) for a in res]
 
     def accounts(self, keys):
