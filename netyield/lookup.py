@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from .cg import CoinGecko
 from .fees import ORCA, RAY_CLMM, RAY_AMM_V4, RAY_CPMM, DLMM, PUMPSWAP, DAMM_V2, b58encode, pool_fees
-from .lps import Rpc, positions, clmm_value, u128, SYSTEM, Q64
+from .lps import Rpc, positions, clmm_value, u128, SYSTEM, dlmm_parse, dlmm_values
 from .scan import pool_row, apply_fee, add_history, add_risk
 
 DEX_PROGRAMS = {ORCA, RAY_CLMM, RAY_AMM_V4, RAY_CPMM, DLMM, PUMPSWAP, DAMM_V2}
@@ -161,6 +161,7 @@ def token_accounts(rpc, wallet):
 
 
 def lookup_wallet(address, cg, rpc):
+    t0 = time.time()
     held = token_accounts(rpc, address)
     # 1) position NFTs: Orca, Raydium CLMM, DAMM v2 positions live at PDA("position", nft_mint)
     nfts = [t["mint"] for t in held if t["amount"] == 1 and t["decimals"] == 0]
@@ -180,10 +181,9 @@ def lookup_wallet(address, cg, rpc):
             else:
                 nft_pos.append((b58encode(d[8:40]), prog, u128(d, 152) + u128(d, 168) + u128(d, 184), None, None))
     # 2) DLMM positions are owned by the wallet directly
-    dlmm = rpc.gpa(DLMM, 40, address, {"offset": 8, "length": 32 + 32 + 70 * 16},
+    dlmm = rpc.gpa(DLMM, 40, address, {"offset": 8, "length": 400_000},
                    [{"memcmp": {"offset": 0, "bytes": DLMM_POSITION_V2}}])
-    dlmm_pos = [(b58encode(d[0:32]), sum(u128(d, 64 + 16 * i) for i in range(70)) / Q64) for _, d in dlmm
-                if len(d) >= 64 + 70 * 16]
+    dlmm_pos = [(b58encode(d[0:32]), pk, *dlmm_parse(d, base=8)[1:]) for pk, d in dlmm if len(d) >= 7920 - 8]
     # 3) LP tokens: the LP mint's authority tells the DEX
     fung = [t for t in held if not (t["amount"] == 1 and t["decimals"] == 0)]
     mints = rpc.accounts([t["mint"] for t in fung]) if fung else {}
@@ -228,7 +228,7 @@ def lookup_wallet(address, cg, rpc):
                         rpc.gpa(DAMM_V2, 8, pool, {"offset": 40, "length": 160}))
             rows.append({"pool": pool, "share": liq / total if total else None, "in_range": True})
             continue
-        s = u128(pd, 65 if prog == ORCA else 253) / Q64
+        s = u128(pd, 65 if prog == ORCA else 253) / 2 ** 64
         v, inr = clmm_value(liq, tl, tu, s)
         va, vb = (pd[133:165], pd[213:245]) if prog == ORCA else (pd[137:169], pd[169:201])
         bals = rpc.accounts([b58encode(va), b58encode(vb)])
@@ -238,13 +238,26 @@ def lookup_wallet(address, cg, rpc):
         except KeyError:
             total = 0
         rows.append({"pool": pool, "share": v / total if total else None, "in_range": inr})
-    for pool in {p for p, _ in dlmm_pos}:
-        mine = sum(v for p, v in dlmm_pos if p == pool)
-        if not mine:
-            continue
-        pos = positions(rpc, pool, DLMM, paccs.get(pool, (None, b""))[1])
-        total = sum(v for _, _, v, _ in pos)
-        rows.append({"pool": pool, "share": mine / total if total else None, "in_range": None})
+    # DLMM: exact position value from the bins, pool value from its reserves (LbPair reserve_x @152, reserve_y @184),
+    # both at the active bin price
+    dpools = [p for p in {x[0] for x in dlmm_pos} if p in paccs]
+    vaults = {p: (b58encode(paccs[p][1][152:184]), b58encode(paccs[p][1][184:216])) for p in dpools}
+    vb = rpc.accounts([v for pair in vaults.values() for v in pair]) if vaults else {}
+    for pool in dpools:
+        d = paccs[pool][1]
+        mine_list = [(pk, lower, shares) for p, pk, lower, shares in dlmm_pos if p == pool]
+        mine = sum(dlmm_values(rpc, pool, d, mine_list).values())
+        price = (1 + struct.unpack_from("<H", d, 80)[0] / 1e4) ** struct.unpack_from("<i", d, 76)[0]
+        active = struct.unpack_from("<i", d, 76)[0]
+        inr = any(lower <= active <= lower + max((i for i, sh in enumerate(shares) if sh), default=0)
+                  for _, lower, shares in mine_list)
+        try:
+            ax, ay = (struct.unpack_from("<Q", vb[v][1], 64)[0] for v in vaults[pool])
+            total = ax * price + ay
+        except KeyError:
+            total = 0
+        if mine:
+            rows.append({"pool": pool, "share": min(mine / total, 1.0) if total else None, "in_range": inr})
     for pool, (t, supply) in lp_pools.items():
         rows.append({"pool": pool, "share": t["amount"] / supply if supply else None, "in_range": True})
     # merge by pool, add CoinGecko pool data, analysis and value
@@ -254,8 +267,10 @@ def lookup_wallet(address, cg, rpc):
         m["share"] += r["share"] or 0
         m["in_range"] = m["in_range"] or bool(r["in_range"])
         m["positions"] += 1
+    t_chain = time.time() - t0
     cgp = cg_pools(cg, list(merged))
-    analyse_pools(cg, rpc, list(cgp.values()))
+    if time.time() - t0 < 30:  # stay inside the 60 s function limit: APY/risk only when there is time
+        analyse_pools(cg, rpc, list(cgp.values()))
     out, events = [], []
     for pool, m in merged.items():
         p = cgp.get(pool)
@@ -263,13 +278,15 @@ def lookup_wallet(address, cg, rpc):
         m["share"] = round(m["share"], 6)
         m["pool_info"] = p
         out.append(m)
-        if p and p["dex"] in ("pumpswap", "meteora-damm-v2"):
-            ev = events_for(cg, pool) or []
-            events += [{"pool": pool, "name": p["name"], **e} for e in ev if e["wallet"] == address]
+    ev_pools = [p for p in cgp.values() if p["dex"] in ("pumpswap", "meteora-damm-v2")]
+    with ThreadPoolExecutor(4) as ex:
+        for p, ev in zip(ev_pools, ex.map(lambda p: events_for(cg, p["address"]) or [], ev_pools)):
+            events += [{"pool": p["address"], "name": p["name"], **e} for e in ev if e["wallet"] == address]
     out.sort(key=lambda m: -(m["usd"] or 0))
     events.sort(key=lambda e: e["t"] or "", reverse=True)
     return {"type": "wallet", "address": address, "positions": out, "events": events,
-            "usd": round(sum(m["usd"] or 0 for m in out), 2), "token_accounts": len(held)}
+            "usd": round(sum(m["usd"] or 0 for m in out), 2), "token_accounts": len(held),
+            "seconds_onchain": round(t_chain, 1)}
 
 
 def lookup(address, cg=None, rpc=None):

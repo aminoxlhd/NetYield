@@ -9,8 +9,8 @@ How each DEX is read (layouts from the programs' published source):
   Pool: sqrt_price u128 @65.
 - Raydium CLMM    PersonalPositionState: nft_mint @9, pool_id @41, tick_lower i32 @73, tick_upper i32 @77, liquidity u128 @81.
   PoolState (packed): sqrt_price_x64 u128 @253.
-- Meteora DLMM    PositionV2: lb_pair @8, owner @40, liquidity_shares [u128; 70] @72. A bin share is liquidity in
-  quote units (price * x + y, Q64), so the sum of shares tracks the position's value.
+- Meteora DLMM    PositionV2: lb_pair @8, owner @40, liquidity_shares [u128; 70] @72, lower_bin_id i32 @7912. Each
+  bin's tokens are split by share / bin liquidity_supply from the pool's BinArray accounts, valued at the active price.
 - Meteora DAMM v2 Position: pool @8, nft_mint @40, unlocked/vested/permanent-locked liquidity u128 @152/@168/@184.
   Every position spans the pool's full price range, so value is proportional to liquidity.
 - PumpSwap, Raydium AMM v4 and CPMM: LP token. Holders from getTokenLargestAccounts (top 20); the pool's LP supply is
@@ -128,6 +128,63 @@ def clmm_value(liq, tl, tu, sqrt_p):
     return x * sqrt_p * sqrt_p + y, sa <= sqrt_p < sb
 
 
+# owner to the end of the account: wide positions keep the bins past the first 70 in an extension after byte 8120,
+# 112 bytes per bin (liquidity_share u128, then reward and fee info)
+DLMM_POS_SLICE = {"offset": 40, "length": 400_000}
+
+
+def dlmm_parse(d, base=40):
+    """PositionV2 bytes starting at account offset `base` -> (owner, lower_bin_id, liquidity_shares[])."""
+    o = lambda x: x - base  # noqa: E731
+    shares = [u128(d, o(72) + 16 * i) for i in range(70)]
+    lower, upper = struct.unpack_from("<ii", d, o(7912))
+    for j in range(max(upper - lower + 1 - 70, 0)):
+        if o(8120) + 112 * j + 16 > len(d):
+            break
+        shares.append(u128(d, o(8120) + 112 * j))
+    return b58encode(d[o(40):o(72)]), lower, shares
+
+
+def dlmm_values(rpc, pool, pool_data, plist):
+    """Exact value of DLMM positions at today's price, in raw quote units.
+
+    plist: [(key, lower_bin_id, shares[70])]. Each bin's tokens are split by share / bin liquidity_supply
+    (BinArray PDA ["bin_array", pair, index i64]; Bin = 144 bytes from offset 56: amount_x u64, amount_y u64,
+    price u128, liquidity_supply u128 ...). Value = x * price(active bin) + y.
+    """
+    from .lookup import find_pda  # local import: lookup imports this module
+    price = (1 + struct.unpack_from("<H", pool_data, 80)[0] / 1e4) ** struct.unpack_from("<i", pool_data, 76)[0]
+    need = set()
+    for _, lower, shares in plist:
+        for i, sh in enumerate(shares):
+            if sh:
+                need.add((lower + i) // 70)
+    pda = {idx: find_pda([b"bin_array", b58decode32(pool), struct.pack("<q", idx)], DLMM) for idx in need}
+    arrays = rpc.accounts(list(pda.values())) if pda else {}
+    out = {}
+    for key, lower, shares in plist:
+        v = 0.0
+        for i, sh in enumerate(shares):
+            if not sh:
+                continue
+            b = lower + i
+            arr = arrays.get(pda[b // 70])
+            if not arr:
+                continue
+            o = 56 + 144 * (b - (b // 70) * 70)
+            ax, ay = struct.unpack_from("<QQ", arr[1], o)
+            supply = u128(arr[1], o + 32)
+            if supply:
+                v += (ax * price + ay) * sh / supply
+        out[key] = out.get(key, 0.0) + v
+    return out
+
+
+def b58decode32(s):
+    from .lookup import b58decode
+    return b58decode(s)
+
+
 def positions(rpc, pool, prog, pool_data):
     """List of (holder_key, kind, value, in_range) where holder_key is a wallet or an NFT mint to resolve."""
     out = []
@@ -151,12 +208,15 @@ def positions(rpc, pool, prog, pool_data):
         # PositionV2 accounts only (other DLMM accounts also carry the pair at offset 8); bins past the first 70
         # of an extended position are not counted
         disc = b58encode(hashlib.sha256(b"account:PositionV2").digest()[:8])
-        for _, d in rpc.gpa(DLMM, 8, pool, {"offset": 40, "length": 32 + 32 + 70 * 16}, [{"memcmp": {"offset": 0, "bytes": disc}}]):
-            if len(d) < 64 + 70 * 16:
-                continue
-            v = sum(u128(d, 64 + 16 * i) for i in range(70)) / Q64
-            if v:
-                out.append((b58encode(d[0:32]), "wallet", v, True))
+        plist = [(pk, *dlmm_parse(d)) for pk, d in rpc.gpa(DLMM, 8, pool, DLMM_POS_SLICE,
+                                                         [{"memcmp": {"offset": 0, "bytes": disc}}])
+                 if len(d) >= 7920 - 40]
+        vals = dlmm_values(rpc, pool, pool_data, [(pk, lower, shares) for pk, owner, lower, shares in plist])
+        active = struct.unpack_from("<i", pool_data, 76)[0]
+        for pk, owner, lower, shares in plist:
+            hi = lower + max((i for i, sh in enumerate(shares) if sh), default=0)
+            if vals.get(pk):
+                out.append((owner, "wallet", vals[pk], lower <= active <= hi))
     elif prog == DAMM_V2:
         for _, d in rpc.gpa(DAMM_V2, 8, pool, {"offset": 40, "length": 160}):
             v = u128(d, 112) + u128(d, 128) + u128(d, 144)
