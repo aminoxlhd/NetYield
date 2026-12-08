@@ -76,7 +76,7 @@ footer{padding:8px 24px 20px;color:var(--mut);font-size:12px;max-width:1500px;ma
 <div class="card"><h3>If you add <input class="amt" id="amt" type="number" value="1000" min="1"> USD</h3><div id="calc"></div></div>
 <div class="card wl" id="plp" hidden><h3>Who provides the liquidity</h3><div id="plpb"></div></div>
 </section>
-<section class="card" id="wal" hidden><h3 id="wt"></h3><div id="wb"></div></section>
+<section class="card" id="wal" hidden><h3 id="wt" style="text-transform:none;letter-spacing:0;font-size:13px"></h3><div id="wb"></div></section>
 <section class="card"><h3>How the numbers are made</h3>
 <div class="s" style="font-size:13px;line-height:1.6">
 <b>Fee APY</b> = average daily volume × fee that reaches LPs ÷ TVL × 365. Volume and TVL come from CoinGecko's onchain API (pool megafilter and daily OHLCV). The fee tier is read from each pool's own account on Solana (Orca, Meteora DLMM and DAMM v2, Raydium CLMM / CPMM / AMM v4, PumpSwap fee config), and the protocol's cut is taken out.<br>
