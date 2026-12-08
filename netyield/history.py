@@ -25,8 +25,12 @@ def pool_history(cg, address, days=7):
         out["vol_avg_usd"] = sum(float(c[5]) for c in full) / len(full)
         out["days_used"] = len(full)
     if len(tok) >= 2:
-        now, then = float(tok[0][4]), float(tok[min(days, len(tok) - 1)][4])
-        span = (int(tok[0][0]) - int(tok[min(days, len(tok) - 1)][0])) / 86400
+        k = min(days, len(tok) - 1)
+        now = float(tok[0][4])
+        if len(tok) <= days:  # pool younger than the window: start from the launch candle's open
+            then, span = float(tok[-1][1]), (int(tok[0][0]) + 86400 - int(tok[-1][0])) / 86400
+        else:
+            then, span = float(tok[k][4]), (int(tok[0][0]) - int(tok[k][0])) / 86400
         if now > 0 and then > 0 and span > 0:
             out["price_ratio"] = now / then
             out["il_fraction"] = full_range_il(now / then)

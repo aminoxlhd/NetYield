@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NetYield</title>
+<meta name="claude:search" content="A dark dashboard table of Solana liquidity pools ranked by net APY: fee yield minus impermanent loss over 7 days, with risk badges. Filter by DEX, TVL and risk, switch to a new-pools tab, and click a pool to see what adding a sum would have earned per day. Also called an LP yield scanner or pool APY screener.">
+<style>
+:root{--bg:#0a0e16;--panel:#111827;--line:#1f2937;--txt:#e5e7eb;--mut:#8b95a7;--acc:#a78bfa;--red:#f43f5e;--amb:#f59e0b;--grn:#34d399}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.45 Inter,system-ui,-apple-system,sans-serif}
+header{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:14px 24px;border-bottom:1px solid var(--line)}
+.logo{font-weight:800;font-size:20px}.logo b{color:var(--acc)}
+.pill{padding:4px 10px;border:1px solid var(--line);border-radius:999px;color:var(--mut);font-size:12px}
+.upd{margin-left:auto;color:var(--mut);font-size:12px}
+main{padding:16px 24px;display:grid;grid-template-columns:minmax(0,1fr);gap:14px;max-width:1500px;margin:0 auto}main>*{min-width:0}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+h3{margin:0 0 6px;font-size:11.5px;color:var(--mut);font-weight:600;text-transform:uppercase;letter-spacing:.8px}
+.v{font-size:24px;font-weight:800}.s{color:var(--mut);font-size:12px}
+.tabs{display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap}
+.tab{padding:6px 12px;border-radius:8px;background:#0d1320;border:1px solid var(--line);color:var(--mut);cursor:pointer;font-size:13px}
+.tab.on{background:#1c1636;border-color:var(--acc);color:#fff}
+.filters{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+input,select{background:#0d1320;border:1px solid var(--line);border-radius:8px;padding:7px 10px;color:var(--txt);font:inherit;font-size:13px}
+input[type=search]{flex:1;min-width:220px}
+label.chk{display:flex;gap:6px;align-items:center;color:var(--mut);font-size:13px;cursor:pointer}
+.tw{overflow-x:auto;margin-top:10px}
+table{width:100%;border-collapse:collapse;font-size:13px;min-width:980px}
+th{color:var(--mut);font-weight:600;text-align:right;padding:9px 8px;border-bottom:1px solid var(--line);font-size:12px;cursor:pointer;white-space:nowrap;user-select:none}
+th:nth-child(-n+3){text-align:left}
+td{padding:9px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+td:nth-child(-n+3){text-align:left}
+tbody tr{cursor:pointer}tbody tr:hover td{background:#0f1626}tbody tr.sel td{background:#171533}
+.dex{font-size:11px;padding:2px 7px;border-radius:5px;background:#0d1320;color:var(--mut);border:1px solid var(--line)}
+.b{font-weight:800}.g{color:var(--grn)}.r{color:var(--red)}.a{color:var(--amb)}.m{color:var(--mut)}.p{color:var(--acc)}
+.risk{font-size:11px;padding:3px 8px;border-radius:999px;font-weight:700}
+.LOW{background:#0c2a20;color:var(--grn)}.MED{background:#2f2208;color:var(--amb)}.HIGH{background:#33101a;color:var(--red)}.UNKNOWN{background:#1f2937;color:var(--mut)}
+.detail{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:14px}.row span:last-child{text-align:right;overflow-wrap:anywhere}
+.row{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid var(--line)}.row:last-child{border:0}
+.amt{width:110px;text-align:right}
+ul.why{margin:6px 0 0;padding-left:18px;color:var(--mut);font-size:13px}
+.note{color:var(--mut);font-size:12px;margin-top:8px}
+a{color:var(--acc)}
+footer{padding:8px 24px 20px;color:var(--mut);font-size:12px;max-width:1500px;margin:0 auto}
+@media (max-width:820px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.detail{grid-template-columns:minmax(0,1fr)}.v{font-size:20px}header,main{padding-left:16px;padding-right:16px}}
+</style></head><body>
+<header><div class="logo">Net<b>Yield</b></div><span class="pill">See what you really earn as a Solana LP</span><span class="pill">fees − impermanent loss, every pool</span><span class="upd" id="upd">loading…</span></header>
+<main>
+<section class="kpis">
+<div class="card"><h3>Pools scanned</h3><div class="v" id="k1">–</div><div class="s" id="k1s"></div></div>
+<div class="card"><h3>Median fee APY</h3><div class="v p" id="k2">–</div><div class="s">7-day pools, not high risk, before IL</div></div>
+<div class="card"><h3>Positive net APY</h3><div class="v g" id="k3">–</div><div class="s" id="k3s">after impermanent loss, 7 days</div></div>
+<div class="card"><h3>IL ate more than half the fees</h3><div class="v r" id="k4">–</div><div class="s">of the pools with positive fee APY</div></div>
+</section>
+<section class="card">
+<div class="tabs"><span class="tab on" data-t="est">Established pools (7 days)</span><span class="tab" data-t="young">New pools (under a week)</span></div>
+<div class="filters">
+<input type="search" id="q" placeholder="Search token, pair or paste a pool / mint address">
+<select id="dex"><option value="">All DEXes</option></select>
+<select id="tvl"><option value="0">Any TVL</option><option value="50000" selected>TVL &gt; $50k</option><option value="250000">TVL &gt; $250k</option><option value="1000000">TVL &gt; $1M</option></select>
+<label class="chk"><input type="checkbox" id="hide" checked> Hide high risk</label>
+</div>
+<div class="tw"><table><thead><tr id="hd"></tr></thead><tbody id="tb"></tbody></table></div>
+<div class="note" id="cnt"></div>
+</section>
+<section class="detail" id="det" hidden>
+<div class="card"><h3 id="dt"></h3><div id="dbody"></div></div>
+<div class="card"><h3>If you add <input class="amt" id="amt" type="number" value="1000" min="1"> USD</h3><div id="calc"></div></div>
+</section>
+<section class="card"><h3>How the numbers are made</h3>
+<div class="s" style="font-size:13px;line-height:1.6">
+<b>Fee APY</b> = average daily volume × fee that reaches LPs ÷ TVL × 365. Volume and TVL come from CoinGecko's onchain API (pool megafilter and daily OHLCV). The fee tier is read from each pool's own account on Solana (Orca, Meteora DLMM and DAMM v2, Raydium CLMM / CPMM / AMM v4, PumpSwap fee config), and the protocol's cut is taken out.<br>
+<b>Impermanent loss</b> = 2√r ÷ (1+r) − 1, where r is the pair's own price now ÷ 7 days ago (base priced in the quote token, from OHLCV). It is the loss of a full-range position against simply holding.<br>
+<b>Net APY</b> = fee APY − IL, both annualised over the same 7 days. New pools have no week of history, so they show the net return since launch and per day instead.<br>
+Known limits: Meteora DLMM and DAMM v2 use the base fee, so their fee APY is a floor. Concentrated positions earn more fees and take more IL than the pool average. Volumes include bots and wash trading. Past numbers are not a promise.
+</div></section>
+</main>
+<footer>Read-only · no wallet, no signing · <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">Data by CoinGecko API</a> + Solana mainnet accounts · not financial advice</footer>
+<script>
+const $=id=>document.getElementById(id);
+const fmtUsd=x=>x==null?'–':x>=1e9?'$'+(x/1e9).toFixed(2)+'B':x>=1e6?'$'+(x/1e6).toFixed(2)+'M':x>=1e3?'$'+(x/1e3).toFixed(0)+'k':'$'+x.toFixed(0);
+const pct=(x,d=1)=>x==null?'–':(Math.abs(x)>=1000?Math.round(x).toLocaleString():x.toFixed(d))+'%';
+const sgn=x=>x==null?'m':x>=0?'g':'r';
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let D=[],tab='est',sortK='net_apy_pct',sortD=-1,sel=null;
+const COLS={est:[['#',null],['Pool','name'],['DEX · fee',null],['TVL','tvl_usd'],['Vol 24h','volume_24h_usd'],['Fee APY 7d','fee_apy_7d_pct'],['IL 7d (yr)','il_apy_pct'],['Net APY','net_apy_pct'],['Risk','risk']],
+young:[['#',null],['Pool','name'],['DEX · fee',null],['TVL','tvl_usd'],['Vol 24h','volume_24h_usd'],['Age','window_days'],['IL since launch','il_7d_pct'],['Net since launch','net_window_pct'],['Net / day','net_per_day_pct'],['Risk','risk']]};
+function head(){$('hd').innerHTML=COLS[tab].map(([n,k])=>`<th data-k="${k||''}">${n}${k===sortK?(sortD<0?' ▾':' ▴'):''}</th>`).join('');
+ document.querySelectorAll('#hd th').forEach(th=>th.onclick=()=>{const k=th.dataset.k;if(!k)return;sortD=k===sortK?-sortD:-1;sortK=k;render()})}
+function rows(){const q=$('q').value.trim().toLowerCase(),dx=$('dex').value,tv=+$('tvl').value,hide=$('hide').checked;
+ return D.filter(p=>(tab==='est'?p.net_apy_pct!=null:(p.young&&p.net_window_pct!=null)))
+ .filter(p=>!dx||p.dex===dx).filter(p=>(p.tvl_usd||0)>=tv).filter(p=>!hide||p.risk!=='HIGH')
+ .filter(p=>!q||p.name.toLowerCase().includes(q)||p.address.toLowerCase()===q||(p.token&&String(p.token.address).toLowerCase()===q))
+ .sort((a,b)=>{const x=a[sortK],y=b[sortK];if(sortK==='risk'){const o={LOW:0,MED:1,HIGH:2};return sortD*((o[x]??3)-(o[y]??3))}
+  if(typeof x==='string')return sortD*x.localeCompare(y);return sortD*((x??-1e18)-(y??-1e18))})}
+function render(){head();const R=rows();$('cnt').textContent=`${R.length} pools shown · click a row for details`;
+ $('tb').innerHTML=R.slice(0,200).map((p,i)=>{const fee=`<span class="dex">${esc(p.dex)} · ${(p.swap_fee*100).toFixed(p.swap_fee<0.001?3:2)}%</span>`;
+  const c=tab==='est'?`<td>${fmtUsd(p.tvl_usd)}</td><td>${fmtUsd(p.volume_24h_usd)}</td><td class="p">${pct(p.fee_apy_7d_pct)}</td><td class="r">${pct(p.il_apy_pct)}</td><td class="b ${sgn(p.net_apy_pct)}">${pct(p.net_apy_pct)}</td>`
+   :`<td>${fmtUsd(p.tvl_usd)}</td><td>${fmtUsd(p.volume_24h_usd)}</td><td>${p.window_days<1?(p.window_days*24).toFixed(0)+' h':p.window_days.toFixed(1)+' d'}</td><td class="r">${pct(p.il_7d_pct)}</td><td class="b ${sgn(p.net_window_pct)}">${pct(p.net_window_pct)}</td><td class="${sgn(p.net_per_day_pct)}">${pct(p.net_per_day_pct)}</td>`;
+  return `<tr data-a="${p.address}" class="${sel===p.address?'sel':''}"><td class="m">${i+1}</td><td><b>${esc(p.name)}</b></td><td>${fee}</td>${c}<td><span class="risk ${p.risk||'UNKNOWN'}">${p.risk||'?'}</span></td></tr>`}).join('');
+ document.querySelectorAll('#tb tr').forEach(tr=>tr.onclick=()=>{sel=tr.dataset.a;render();detail()})}
+function detail(){const p=D.find(x=>x.address===sel);if(!p)return;$('det').hidden=false;
+ $('dt').innerHTML=`${esc(p.name)} · ${esc(p.dex)} · <a href="https://www.geckoterminal.com/solana/pools/${p.address}" target="_blank" rel="noopener">pool on GeckoTerminal ↗</a>`;
+ const t=p.token||{};const r=(k,v,c='')=>`<div class="row"><span class="m">${k}</span><span class="${c}">${v}</span></div>`;
+ $('dbody').innerHTML=r('Swap fee',`${(p.swap_fee*100).toFixed(3)}% · LPs keep ${(p.lp_share*100).toFixed(0)}%`)+(p.dlmm_fee_now?r('Fee right now (incl. volatility fee)',(p.dlmm_fee_now*100).toFixed(3)+'%'):'')
+  +r('Fee source',esc(p.fee_source))+r('TVL',fmtUsd(p.tvl_usd))+r('Volume 24h / avg 7d',fmtUsd(p.volume_24h_usd)+' / '+fmtUsd(p.vol_avg_7d_usd))
+  +r('Fee APY 24h / 7d',pct(p.fee_apy_pct)+' / '+pct(p.fee_apy_7d_pct),'p')+r('Pair price move ('+esc(p.window||'')+')',p.price_ratio_7d==null?'–':((p.price_ratio_7d-1)*100).toFixed(1)+'%')
+  +r('Impermanent loss over window',pct(p.il_7d_pct,2),'r')+r('Pool created',p.pool_created_at?p.pool_created_at.slice(0,16).replace('T',' ')+' UTC':'–')
+  +r('Token',t.symbol?`${esc(t.symbol)} · ${t.holders?Number(t.holders).toLocaleString()+' holders':''} · top 10 ${t.top10_pct==null?'?':t.top10_pct.toFixed(0)+'%'}`:'–')
+  +r('Mint / freeze authority',`${esc(t.mint_authority||'?')} / ${esc(t.freeze_authority||'?')}`,(t.mint_authority==='yes'||t.freeze_authority==='yes')?'r':'g')
+  +`<div class="row"><span class="m">Risk</span><span class="risk ${p.risk||'UNKNOWN'}">${p.risk||'?'}</span></div>`+(p.risk_reasons&&p.risk_reasons.length?`<ul class="why">${p.risk_reasons.map(w=>`<li>${esc(w)}</li>`).join('')}</ul>`:'');
+ calc()}
+function calc(){const p=D.find(x=>x.address===sel);if(!p)return;const A=+$('amt').value||0;const r=(k,v,c='')=>`<div class="row"><span>${k}</span><span class="${c}">${v}</span></div>`;const u=x=>(x<0?'-$':'$')+Math.abs(x).toFixed(2);
+ if(p.net_apy_pct!=null){const fd=A*p.fee_apy_7d_pct/36500,ild=A*p.il_apy_pct/36500;
+  $('calc').innerHTML=r('Fees / day',u(fd),'g')+r('Impermanent loss / day',u(ild),'r')+r('Net / day','<b>'+u(fd+ild)+'</b>',sgn(fd+ild))+r('Net over 30 days','<b>'+u((fd+ild)*30)+'</b>',sgn(fd+ild))+`<div class="note">If the last 7 days repeat. Full-range position, pool-average fees.</div>`}
+ else{const n=A*p.net_window_pct/100;$('calc').innerHTML=r('Net since launch','<b>'+u(n)+'</b>',sgn(n))+r('Of which IL',u(A*p.il_7d_pct/100),'r')+r('Net / day at that pace',u(A*p.net_per_day_pct/100),sgn(p.net_per_day_pct))+`<div class="note">New pool: hours of history only. Not annualised on purpose.</div>`}}
+function kpis(){const E=D.filter(p=>p.net_apy_pct!=null&&p.risk!=='HIGH'),f=E.map(p=>p.fee_apy_7d_pct).sort((a,b)=>a-b);
+ $('k1').textContent=D.length.toLocaleString();$('k1s').textContent=`${D.filter(p=>p.net_apy_pct!=null).length} with 7 days · ${D.filter(p=>p.young).length} new · ${D.filter(p=>p.risk==='HIGH').length} high risk`;
+ $('k2').textContent=f.length?pct(f[Math.floor(f.length/2)],0):'–';$('k3').textContent=E.filter(p=>p.net_apy_pct>0).length;$('k3s').textContent=`of ${E.length} pools not high risk, 7 days`;
+ const pos=E.filter(p=>p.fee_apy_7d_pct>0);$('k4').textContent=pos.length?Math.round(100*pos.filter(p=>-p.il_apy_pct>p.fee_apy_7d_pct/2).length/pos.length)+'%':'–'}
+fetch('scan.json').then(r=>r.json()).then(j=>{D=j.pools;$('upd').textContent='Scan '+j.generated_at.replace('T',' ').slice(0,16)+' UTC · '+(j.provenance||'');
+ [...new Set(D.map(p=>p.dex))].sort().forEach(d=>$('dex').insertAdjacentHTML('beforeend',`<option>${esc(d)}</option>`));kpis();render()})
+ .catch(e=>{$('upd').textContent='could not load scan.json';});
+document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.remove('on'));t.classList.add('on');tab=t.dataset.t;sortK=tab==='est'?'net_apy_pct':'net_per_day_pct';sortD=-1;render()});
+['q','dex','tvl','hide'].forEach(id=>$(id).addEventListener('input',render));$('amt').addEventListener('input',calc);
+</script></body></html>
