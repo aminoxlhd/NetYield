@@ -2,7 +2,9 @@
 
 **See what you really earn as a Solana LP.**
 
-NetYield scans Solana's DEX pools and shows, for each one, the APY a liquidity provider would earn from swap fees, and (next) the net APY after estimated impermanent loss, with risk flags.
+**Live: https://netyield-psi.vercel.app** (static page, data from the latest scan in `site/scan.json`)
+
+NetYield scans Solana's DEX pools and shows, for each one, the APY a liquidity provider would earn from swap fees, and the net APY after estimated impermanent loss, with risk flags.
 
 Status: work in progress for the CoinGecko × Superteam "Long Tail" hackathon (build window 1–15 Dec 2026). Read-only: no wallet, no signing.
 
