@@ -194,6 +194,7 @@ function kpis(){const D=B(),E=D.filter(p=>p.net_apy_pct!=null&&p.risk!=='HIGH'),
  const pos=E.filter(p=>p.fee_apy_7d_pct>0);$('k4').textContent=pos.length?Math.round(100*pos.filter(p=>-p.il_apy_pct>p.fee_apy_7d_pct/2).length/pos.length)+'%':'–'}
 fetch('scan.json').then(r=>r.json()).then(j=>{D=j.pools;$('upd').textContent='Scan '+j.generated_at.replace('T',' ').slice(0,16)+' UTC · '+(j.provenance||'');
  dexbar();opts();kpis();example();render();
+ {const h=location.hash.match(/^#p=(\w+)/);if(h&&D.some(x=>x.address===h[1])){sel=h[1];detail();setTimeout(()=>$('det').scrollIntoView(),50)}}
  fetch('lps.json').then(r=>r.ok?r.json():null).then(j=>{if(!j)return;Object.assign(L,j.pools);W=j.wallets;EV=Object.assign(j.events||{},EV);if(tab==='lps')render();if(sel)detail();const m=location.hash.match(/^#w=(\w+)/);if(m)wallet(m[1])}).catch(()=>{})})
  .catch(e=>{$('upd').textContent='could not load scan.json';});
 document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.remove('on'));t.classList.add('on');tab=t.dataset.t;lim=200;$('dex').disabled=$('tvl').disabled=$('hide').disabled=tab==='lps';sortK=tab==='est'?'net_apy_pct':'net_per_day_pct';sortD=-1;render()});

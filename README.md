@@ -1,39 +1,113 @@
 # NetYield
 
-**See what you really earn as a Solana LP.**
+**See what you really earn as a Solana LP: swap-fee APY minus impermanent loss, with risk flags, for every pool.**
 
-**Live: https://netyield-psi.vercel.app** (static page, data from the latest scan in `site/scan.json`)
+**Live app: https://netyield-psi.vercel.app** · Data by [CoinGecko API](https://www.coingecko.com/en/api) · Read-only, no wallet, no signing.
 
-NetYield scans Solana's DEX pools and shows, for each one, the APY a liquidity provider would earn from swap fees, and the net APY after estimated impermanent loss, with risk flags.
+Built for the CoinGecko × Superteam "Long Tail" hackathon (Trading track). The repo was created on 5 Dec 2026; everything here was built inside the 1–15 Dec window.
 
-Status: work in progress for the CoinGecko × Superteam "Long Tail" hackathon (build window 1–15 Dec 2026). Read-only: no wallet, no signing.
+## Why "net" matters: one real example
 
-## What works today (v0.1, 5 Dec)
-- Pulls Solana pools sorted by 24h volume from the CoinGecko onchain API (`/networks/solana/pools`).
-- Reads each pool's real fee tier and LP fee share **from its account on Solana mainnet**, because CoinGecko's `pool_fee_percentage` is null for most Solana pools:
-  - Orca Whirlpools: `fee_rate`, `protocol_fee_rate`
-  - Meteora DLMM: base fee from `base_factor × bin_step × 10 × 10^power`, `protocol_share`
-  - Raydium CLMM / CPMM: the pool's `AmmConfig` (`trade_fee_rate`, protocol and fund fee rates)
-  - Raydium AMM v4: fixed 0.25%, 0.22% to LPs
-- Fee APY for LPs = 24h volume × fee × LP share ÷ TVL × 365.
+From the 8 Dec 2026 scan (`site/scan.json`, generated 2026-12-08 20:59 UTC), pool **SOL / USDT 0.01%** on Raydium CLMM
+([`3nMFwZXw…MqEgF`](https://netyield-psi.vercel.app/#p=3nMFwZXwY1s1M5s8vYAHqd4wGs4iSxXE4LRoUMMYqEgF)), TVL $501k, risk LOW:
 
-```bash
-python -m netyield.scan --pages 10 --out data/scan.json
-python -m pytest -q
-```
+| | value |
+|---|---|
+| Fee APY (7-day fees, annualised) | **16.58%** |
+| SOL vs USDT over the 7 days | −17.2% |
+| Impermanent loss over the 7 days | −0.44% |
+| **Net result for an LP vs simply holding, same 7 days** | **−0.13%** |
+
+A dashboard that shows only fee APR says "16.6%". An LP who sat in that pool for that week ended up slightly **behind** just holding the two tokens. NetYield shows both numbers side by side for every pool, and the example card at the top of the page opens this pool.
+
+## What it does
+
+- **Net APY table** for ~3,100 Solana pools (TVL ≥ $10k, 24h volume ≥ $1k): fee APY (24h and 7d), IL over 7 days, net APY, net over the window vs holding, "$1,000 in this pool → $/day".
+- **DEX buttons**: All, Pump.fun (PumpSwap), Meteora (DLMM, DAMM v2), Orca, Raydium (CLMM, CPMM, AMM v4); the KPIs follow the button.
+- **New pools tab**: pools younger than a week get net since launch and net per day instead of a misleading annualised figure.
+- **Risk flags** (LOW / MED / HIGH, with the reasons): live mint or freeze authority, honeypot flag, top-10 holder concentration, developer holding, low GT score, thin pool, pool age. "Hide high risk" is on by default.
+- **Fee tier read from the chain**, not guessed (CoinGecko's `pool_fee_percentage` is null for most Solana pools).
+- **Top LP wallets**: the 1,387 biggest liquidity providers across the 300 largest non-high-risk pools, with their positions, share of pool and in/out of range.
+- **Pool detail → "Who provides the liquidity"**: the top positions in a pool and what share each holds.
+- **Live lookup**: paste **any** pool or wallet address and press Enter. A Vercel function reads the chain and CoinGecko live (pool ~1–2 s, a large wallet ~5 s).
+
+## Screenshots
+
+| | |
+|---|---|
+| ![Net APY table with the SOL/USDT example card](docs/screenshots/1-net-apy-table.png) | ![Pool detail for SOL/USDT](docs/screenshots/2-pool-detail-sol-usdt.png) |
+| Net APY table, DEX buttons and the SOL/USDT example | Pool detail: fee tier from chain, fee APY vs IL, who provides the liquidity |
+| ![Top LP wallets](docs/screenshots/3-top-lp-wallets.png) | ![Live wallet lookup](docs/screenshots/4-live-wallet-lookup.png) |
+| Top LP wallets | Live lookup of a wallet: every LP position found onchain, with range and pool risk |
+
+## Try it in 60 seconds (judges)
+
+1. Open https://netyield-psi.vercel.app.
+2. Click the **SOL / USDT** example card at the top: fee APY 16.6% vs net −0.13% for the week.
+3. Click a DEX button (e.g. **Meteora**) and sort by **Net APY**; untick **Hide high risk** to see what gets filtered and why.
+4. Open the **Top LP wallets** tab and click a wallet to see its positions.
+5. Paste any Solana pool or wallet address into the search box and press **Enter** (or **Look up live**). Try pool `3nMFwZXwY1s1M5s8vYAHqd4wGs4iSxXE4LRoUMMYqEgF` or wallet `45ADcnEoJHRWQxHJ7gWr4xqDtAemvrM6DszrsLkZaPa9`.
 
 ## How CoinGecko API is used
-Pool list, TVL (`reserve_in_usd`), 24h volume, price change and pool age come from the CoinGecko onchain API. Coming next: pool OHLCV (impermanent-loss estimate and 30-day APY history), liquidity add/remove events, top holders. Data by CoinGecko API.
+
+All market data comes from the CoinGecko onchain (GeckoTerminal) Pro API, `x-cg-pro-api-key` header (`netyield/cg.py`):
+
+| Endpoint | Used for |
+|---|---|
+| `/pools/megafilter` (`networks=solana`, per-DEX `dexes=`) | The pool universe: every Solana pool above the TVL and volume floors, per DEX |
+| `/networks/solana/pools/multi/{addresses}` | Live lookup: up to 30 pools per call (the pools a wallet is in) |
+| `/networks/solana/pools/{pool}/ohlcv/day` and `/hour` | Price ratio over 7 days → impermanent loss and net APY; hourly bars for pools younger than a day |
+| `/networks/solana/pools/{pool}/info` | Token risk: mint/freeze authority, honeypot, holder distribution, developer holding, GT score |
+| `/networks/solana/pools/{pool}/liquidity_events` | Add/remove history in the wallet view (CoinGecko covers PumpSwap and Meteora DAMM v2) |
+
+A full scan makes about 10k CoinGecko calls (6 threads) and takes ~18 minutes. Every page showing this data carries "Data by CoinGecko".
 
 ## How Solana is used
-Pool and config accounts are read directly from Solana mainnet (`getMultipleAccounts`) and decoded to get each pool's fee tier and the share that goes to LPs.
 
-## Early validation (5 Dec, 24h window)
-- Orca: our gross fee APY matches Orca's own `yieldOverTvl` within ~1% on 13 pools (we additionally subtract the protocol fee).
-- Meteora DLMM: we use the **base fee only**, so we under-state pools where the dynamic fee is active (e.g. cbBTC/SOL: ours 511% vs Meteora 24h fees ≈ 757%). Fix planned: add the variable fee.
-- Raydium AMM v4 SOL/USDC: ours 121% vs Raydium API 60%; the 24h volume figures differ between sources. Under investigation.
+Everything onchain is **read-only** RPC (`getMultipleAccounts`, `getProgramAccounts`, Helius DAS `getAssetBatch`); the code contains no signing.
 
-## Roadmap
-1. Net APY after impermanent loss (OHLCV), risk flags (mint/freeze authority, holder concentration, liquidity removals).
-2. Web page: sortable table, filters, pool detail, "if you add $1,000".
-3. Validation write-up, screenshots, demo video.
+- **Fee tier and LP share decoded from pool accounts**: Orca Whirlpool `fee_rate`/`protocol_fee_rate`; Meteora DLMM base + variable fee and `protocol_share`; Raydium CLMM/CPMM `AmmConfig`; Raydium AMM v4 fixed 0.25% (0.22% to LPs); PumpSwap global `FeeConfig` tiers; Meteora DAMM v2 fee scheduler.
+- **LP positions**: Orca, Raydium CLMM and DAMM v2 position accounts (liquidity, ticks) valued from the pool's sqrt price; position owner = holder of the position NFT, found through the PDA `["position", nft_mint]` and Helius DAS.
+- **Meteora DLMM**: `PositionV2` shares per bin, valued exactly from the `BinArray` accounts (PDA `["bin_array", pair, index]`), including the extension bins of wide positions.
+- **LP-token pools** (PumpSwap, Raydium AMM v4, CPMM): holders of the LP mint × pool reserves.
+
+## Run it yourself
+
+Python 3.11+, standard library only (pytest for tests).
+
+```bash
+cp .env.example .env        # fill in your own keys, then:
+set -a; . ./.env; set +a
+
+python -m netyield.scan --out data/scan.json      # pools, onchain fees, IL, net APY, risk (~18 min)
+python -m netyield.lps data/scan.json --out data/lps.json   # top LP wallets (~4 min, needs a Helius RPC)
+python tools/build_site.py                        # page + data into site/
+python -m http.server -d site 8000                # open http://localhost:8000
+python -m pytest -q                               # 15 tests
+python tools/validate.py data/scan.json > VALIDATION.md
+```
+
+Live lookup locally: `python -c "from netyield.lookup import lookup; import json; print(json.dumps(lookup('3nMFwZXwY1s1M5s8vYAHqd4wGs4iSxXE4LRoUMMYqEgF'), indent=1)[:2000])"`.
+
+**Deploy (Vercel)**: import the repo, no build command, output directory `site`; `api/lookup.py` becomes the `/api/lookup` function. Set `COINGECKO_API_KEY` and `HELIUS_RPC_URL` in the project's environment variables.
+
+## Validation
+
+`VALIDATION.md` checks the scan against each venue's own API (65 non-high-risk Raydium and Orca pools, 8 Dec):
+
+- Fee tier read from the chain = venue fee rate in **65 of 65** pools.
+- TVL median gap 0.2% (Raydium) / 0.4% (Orca).
+- Fee APY on the same basis (gross fee, venue volume): median gap 0.2% / 0.4%. The shown figure is lower on purpose: it uses CoinGecko volume and only the LP share of the fee.
+- LP positions: CLMM positions sum to the pool's reserves; DLMM positions sum to 95–97% of reserves (the rest is limit orders).
+
+## Limits (honest list)
+
+- Net APY uses the **last 7 days**; it is a measurement of the past week, not a forecast.
+- Concentrated-liquidity pools: IL uses the full-range formula `2√r/(1+r) − 1`; a narrow in-range position has more IL (and more fees) than shown.
+- Meteora DLMM fees use the base fee as a floor when the variable fee is not active at scan time.
+- The table is a snapshot from the last scan (time shown on the page); live lookup is real time.
+- Liquidity add/remove history only for PumpSwap and Meteora DAMM v2 (CoinGecko coverage).
+
+## Layout
+
+`netyield/cg.py` CoinGecko client · `fees.py` onchain fee decoders · `history.py`, `apy.py` IL and net APY · `risk.py` risk flags · `scan.py` the scan · `lps.py` LP positions and wallets · `lookup.py` live lookup · `api/lookup.py` Vercel function · `tools/page.html` the page · `tests/`.
