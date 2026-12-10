@@ -47,12 +47,14 @@ footer{padding:8px 24px 20px;color:var(--mut);font-size:12px;max-width:1500px;ma
 .lpt{width:100%;min-width:0;font-size:12.5px;margin-top:8px}.lpt td,.lpt th{padding:6px 6px;cursor:default}.lpt tr.w{cursor:pointer}.lpt tr.w:hover td{background:#0f1626}
 .addr{font-family:ui-monospace,Menlo,monospace;font-size:12px}.tag{font-size:10.5px;padding:1px 6px;border-radius:5px;border:1px solid var(--line);color:var(--mut);margin-left:6px}
 .wl{grid-column:1/-1}
+.ex{display:flex;gap:16px;align-items:center;flex-wrap:wrap;cursor:pointer;border-color:#3b2f6b}.ex:hover{border-color:var(--acc)}.ex .big{font-size:22px;font-weight:800}.ex .arrow{color:var(--mut);font-size:20px}
 .more{margin-top:10px;background:#0d1320;border:1px solid var(--line);border-radius:8px;padding:7px 14px;color:var(--txt);cursor:pointer;font:inherit;font-size:13px}
 @media (max-width:820px){.dexbar{grid-template-columns:repeat(3,minmax(0,1fr))}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.detail{grid-template-columns:minmax(0,1fr)}.v{font-size:20px}header,main{padding-left:16px;padding-right:16px}}
 </style></head><body>
-<header><div class="logo">Net<b>Yield</b></div><span class="pill">See what you really earn as a Solana LP</span><span class="pill">fees − impermanent loss, every pool</span><span class="upd" id="upd">loading…</span></header>
+<header><div class="logo">Net<b>Yield</b></div><span class="pill">See what you really earn as a Solana LP</span><span class="pill">fees − impermanent loss, every pool</span><span class="upd"><span id="upd">loading…</span> · <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">Data by CoinGecko</a></span></header>
 <main>
 <section class="dexbar" id="dexbar"></section>
+<section class="card ex" id="ex" hidden></section>
 <section class="kpis">
 <div class="card"><h3>Pools scanned</h3><div class="v" id="k1">–</div><div class="s" id="k1s"></div></div>
 <div class="card"><h3>Median fee APY</h3><div class="v p" id="k2">–</div><div class="s">7-day pools, not high risk, before IL</div></div>
@@ -178,12 +180,20 @@ function calc(){const p=D.find(x=>x.address===sel);if(!p)return;const A=+$('amt'
  if(p.net_apy_pct!=null){const fd=A*p.fee_apy_7d_pct/36500,ild=A*p.il_apy_pct/36500;
   $('calc').innerHTML=r('Fees / day',u(fd),'g')+r('Impermanent loss / day',u(ild),'r')+r('Net / day','<b>'+u(fd+ild)+'</b>',sgn(fd+ild))+r('Net over 30 days','<b>'+u((fd+ild)*30)+'</b>',sgn(fd+ild))+`<div class="note">If the last 7 days repeat. Full-range position, pool-average fees.</div>`}
  else{const n=A*p.net_window_pct/100;$('calc').innerHTML=r('Net since launch','<b>'+u(n)+'</b>',sgn(n))+r('Of which IL',u(A*p.il_7d_pct/100),'r')+r('Net / day at that pace',u(A*p.net_per_day_pct/100),sgn(p.net_per_day_pct))+`<div class="note">New pool: hours of history only. Not annualised on purpose.</div>`}}
+const EXAMPLE='3nMFwZXwY1s1M5s8vYAHqd4wGs4iSxXE4LRoUMMYqEgF';
+function example(){const p=D.find(x=>x.address===EXAMPLE);if(!p||p.net_window_pct==null)return;const e=$('ex');e.hidden=false;
+ const mv=p.price_ratio_7d!=null?((p.price_ratio_7d-1)*100).toFixed(0):null;
+ e.innerHTML=`<div><h3>Why net matters · ${esc(p.name)} on ${esc(lbl(p.dex))}</h3><div class="s">Same pool, same 7 days${mv!=null?` (SOL moved ${mv}% against USDT)`:''}. Click to open it.</div></div>
+ <div><div class="s">Fee APY (7 days, annualised)</div><div class="big p">${pct(p.fee_apy_7d_pct,2)}</div></div><div class="arrow">→</div>
+ <div><div class="s">What an LP actually got vs just holding, that week</div><div class="big ${sgn(p.net_window_pct)}">${pct(p.net_window_pct,2)}</div></div>
+ <div><div class="s">Impermanent loss over the week</div><div class="big r">${pct(p.il_7d_pct,2)}</div></div>`;
+ e.onclick=()=>{sel=EXAMPLE;detail();$('det').scrollIntoView({behavior:'smooth'})}}
 function kpis(){const D=B(),E=D.filter(p=>p.net_apy_pct!=null&&p.risk!=='HIGH'),f=E.map(p=>p.fee_apy_7d_pct).sort((a,b)=>a-b);
  $('k1').textContent=D.length.toLocaleString();$('k1s').textContent=`${D.filter(p=>p.net_apy_pct!=null).length} with 7 days · ${D.filter(p=>p.young).length} new · ${D.filter(p=>p.risk==='HIGH').length} high risk`;
  $('k2').textContent=f.length?pct(f[Math.floor(f.length/2)],0):'–';$('k3').textContent=E.filter(p=>p.net_apy_pct>0).length;$('k3s').textContent=`of ${E.length} pools not high risk, 7 days`;
  const pos=E.filter(p=>p.fee_apy_7d_pct>0);$('k4').textContent=pos.length?Math.round(100*pos.filter(p=>-p.il_apy_pct>p.fee_apy_7d_pct/2).length/pos.length)+'%':'–'}
 fetch('scan.json').then(r=>r.json()).then(j=>{D=j.pools;$('upd').textContent='Scan '+j.generated_at.replace('T',' ').slice(0,16)+' UTC · '+(j.provenance||'');
- dexbar();opts();kpis();render();
+ dexbar();opts();kpis();example();render();
  fetch('lps.json').then(r=>r.ok?r.json():null).then(j=>{if(!j)return;Object.assign(L,j.pools);W=j.wallets;EV=Object.assign(j.events||{},EV);if(tab==='lps')render();if(sel)detail();const m=location.hash.match(/^#w=(\w+)/);if(m)wallet(m[1])}).catch(()=>{})})
  .catch(e=>{$('upd').textContent='could not load scan.json';});
 document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.remove('on'));t.classList.add('on');tab=t.dataset.t;lim=200;$('dex').disabled=$('tvl').disabled=$('hide').disabled=tab==='lps';sortK=tab==='est'?'net_apy_pct':'net_per_day_pct';sortD=-1;render()});
