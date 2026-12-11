@@ -43,7 +43,15 @@ def pool_row(row):
         "fdv_usd": f(a.get("fdv_usd")),
         "base_price_native": f(a.get("base_token_price_native_currency")),
         "base_price_usd": f(a.get("base_token_price_usd")),
+        "base": _tok(row, "base_token"),
+        "quote": _tok(row, "quote_token"),
     }
+
+
+def _tok(row, k):
+    """Token address from a CoinGecko relationship id like 'solana_<mint>'."""
+    i = (((row.get("relationships") or {}).get(k) or {}).get("data") or {}).get("id") or ""
+    return i.split("_", 1)[1] if "_" in i else None
 
 
 def apply_fee(p, fees):

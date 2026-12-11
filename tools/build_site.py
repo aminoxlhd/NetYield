@@ -7,7 +7,8 @@ import json, os, shutil, sys
 
 KEEP = ["address", "name", "dex", "tvl_usd", "volume_24h_usd", "pool_created_at", "swap_fee", "lp_share", "fee_source",
         "dlmm_fee_now", "fee_apy_pct", "fee_apy_7d_pct", "vol_avg_7d_usd", "price_ratio_7d", "il_7d_pct", "il_apy_pct",
-        "net_apy_pct", "net_window_pct", "net_per_day_pct", "window", "window_days", "young", "risk", "risk_reasons", "token"]
+        "net_apy_pct", "net_window_pct", "net_per_day_pct", "window", "window_days", "young", "risk", "risk_reasons", "token",
+        "base", "quote"]
 
 
 def main(src="data/scan.json", out="site"):

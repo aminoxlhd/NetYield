@@ -127,3 +127,27 @@ def test_pda_and_curve():
     assert position_pda(DAMM_V2, "CdzNeW8JXvyzATsgzV1pJcD17PfZVoadWVktW1RyPu7i") == "2cYu2LQwGhxGt9K4VToWWxgm2rzz2gZLTfaYF5zYt8CX"
     a = "45ADcnEoJHRWQxHJ7gWr4xqDtAemvrM6DszrsLkZaPa9"
     assert b58encode(b58decode(a)) == a
+
+
+def test_sim_value_full_range_is_two_sqrt_p():
+    from netyield.sim import _value
+    x, y = _value(1.0, 1e-30, 1e30, 3.0)  # sqrt price 3 -> price 9
+    assert abs(x * 9 + y - 6.0) < 1e-9  # 2 * L * sqrt(p)
+
+
+def test_history30_running_net():
+    from netyield.sim import history30
+
+    class FakeCG:
+        def get(self, path, **kw):
+            day = 86400
+            if kw["currency"] == "usd":
+                rows = [[day * i, 0, 0, 0, 0, 1000.0] for i in range(3)]
+            else:
+                rows = [[0, 1.0, 0, 0, 1.0, 0], [day, 0, 0, 0, 4.0, 0], [2 * day, 0, 0, 0, 4.0, 0]]
+            return {"data": {"attributes": {"ohlcv_list": rows[::-1]}}}
+
+    h = history30(FakeCG(), "pool", lp_fee=0.01, tvl_usd=1000.0)
+    assert [r["fees_pct"] for r in h] == [1.0, 2.0, 3.0]
+    assert abs(h[1]["il_pct"] - (2 * 2 / 5 - 1) * 100) < 1e-3  # price x4 -> IL -20%
+    assert h[-1]["partial"] and h[-1]["fee_apy_pct"] is None
