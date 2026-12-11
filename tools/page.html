@@ -220,13 +220,14 @@ function showS(j){const S=j.sim||{};if(S.error||!S.range){$('simout').textConten
  ${row('Time in range',x=>x.in_range_pct+'%')}${row('Fees earned',x=>u(x.fees_usd),()=>'g')}${row('Impermanent loss vs holding',x=>u(x.il_usd),()=>'r')}${row('<b>Net vs holding</b>',x=>'<b>'+u(x.net_usd)+'</b> ('+x.net_pct.toFixed(2)+'%)',x=>sgn(x.net_usd))}${row('Net APY',x=>pct(x.net_apy_pct),x=>sgn(x.net_apy_pct))}</tbody></table>
  <div class="note">Price moved ${S.price_move_pct.toFixed(1)}% over the period. Replays real hourly volume and price from CoinGecko; your share of fees = your liquidity ÷ (the pool's active liquidity read on Solana now + yours), while the price is in your range. The pool's liquidity is held at today's level.</div>`}
 const EXAMPLE='3nMFwZXwY1s1M5s8vYAHqd4wGs4iSxXE4LRoUMMYqEgF';
-function example(){const p=D.find(x=>x.address===EXAMPLE);if(!p||p.net_window_pct==null)return;const e=$('ex');e.hidden=false;
- const mv=p.price_ratio_7d!=null?((p.price_ratio_7d-1)*100).toFixed(0):null;
- e.innerHTML=`<div><h3>Why net matters · ${esc(p.name)} on ${esc(lbl(p.dex))}</h3><div class="s">Same pool, same 7 days${mv!=null?` (SOL moved ${mv}% against USDT)`:''}. Click to open it.</div></div>
- <div><div class="s">Fee APY (7 days, annualised)</div><div class="big p">${pct(p.fee_apy_7d_pct,2)}</div></div><div class="arrow">→</div>
- <div><div class="s">What an LP actually got vs just holding, that week</div><div class="big ${sgn(p.net_window_pct)}">${pct(p.net_window_pct,2)}</div></div>
- <div><div class="s">Impermanent loss over the week</div><div class="big r">${pct(p.il_7d_pct,2)}</div></div>`;
- e.onclick=()=>{sel=EXAMPLE;detail();$('det').scrollIntoView({behavior:'smooth'})}}
+// The card keeps the 8 Dec 2026 scan (the week SOL fell 17%): a fixed, dated example. The pool detail it opens is today's data.
+const EX_SNAP={date:'8 Dec 2026',name:'SOL / USDT 0.01%',dex:'raydium-clmm',fee:16.58,net:-0.13,il:-0.44,move:-17};
+function example(){const p=D.find(x=>x.address===EXAMPLE);const e=$('ex');e.hidden=false;const S=EX_SNAP;
+ e.innerHTML=`<div><h3>Why net matters · ${esc(S.name)} on ${esc(lbl(S.dex))}</h3><div class="s">Scan of ${S.date}: same pool, same 7 days (SOL moved ${S.move}% against USDT).${p&&p.net_window_pct!=null?` Today: fee APY ${pct(p.fee_apy_7d_pct,1)}, net ${pct(p.net_window_pct,2)}.`:''} Click to open it.</div></div>
+ <div><div class="s">Fee APY (7 days, annualised)</div><div class="big p">${S.fee.toFixed(2)}%</div></div><div class="arrow">→</div>
+ <div><div class="s">What an LP actually got vs just holding, that week</div><div class="big r">${S.net.toFixed(2)}%</div></div>
+ <div><div class="s">Impermanent loss over the week</div><div class="big r">${S.il.toFixed(2)}%</div></div>`;
+ e.onclick=()=>{if(!p)return;sel=EXAMPLE;detail();$('det').scrollIntoView({behavior:'smooth'})}}
 function kpis(){const D=B(),E=D.filter(p=>p.net_apy_pct!=null&&p.risk!=='HIGH'),f=E.map(p=>p.fee_apy_7d_pct).sort((a,b)=>a-b);
  $('k1').textContent=D.length.toLocaleString();$('k1s').textContent=`${D.filter(p=>p.net_apy_pct!=null).length} with 7 days · ${D.filter(p=>p.young).length} new · ${D.filter(p=>p.risk==='HIGH').length} high risk`;
  $('k2').textContent=f.length?pct(f[Math.floor(f.length/2)],0):'–';$('k3').textContent=E.filter(p=>p.net_apy_pct>0).length;$('k3s').textContent=`of ${E.length} pools not high risk, 7 days`;
