@@ -1,6 +1,6 @@
 name: rescan
-# Refreshes site/scan.json (and site/lps.json when a Helius RPC secret is set) every 6 hours.
-# The push to main makes Vercel redeploy the page. Read-only: no wallet, no signing.
+# Refreshes site/scan.json every 6 hours, then site/lps.json when a Helius RPC secret is set.
+# Each push to main makes Vercel redeploy the page. Read-only: no wallet, no signing.
 on:
   schedule:
     - cron: "17 */6 * * *"
@@ -13,13 +13,14 @@ concurrency:
 jobs:
   scan:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - name: Scan pools (CoinGecko + Solana)
+        timeout-minutes: 45
         env:
           COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
           HELIUS_RPC_URL: ${{ secrets.HELIUS_RPC_URL }}
@@ -33,14 +34,7 @@ jobs:
           print(len(d["pools"]), "pools,", n, "with fee")
           sys.exit(0 if n >= 1000 else "too few pools, keeping the old data")
           PY
-      - name: LP wallets (needs HELIUS_RPC_URL)
-        env:
-          HELIUS_RPC_URL: ${{ secrets.HELIUS_RPC_URL }}
-        run: |
-          if [ -n "$HELIUS_RPC_URL" ]; then
-            python -m netyield.lps data/scan.json --out data/lps.json || echo "LP wallets failed, keeping the old lps.json"
-          fi
-      - name: Build page and commit data
+      - name: Publish the pool scan
         run: |
           python tools/build_site.py
           git config user.name "netyield-bot"
@@ -48,5 +42,19 @@ jobs:
           git add site/
           git diff --cached --quiet && exit 0
           git commit -m "Rescan $(date -u +%Y-%m-%dT%H:%MZ)"
+          git pull --rebase origin main
+          git push
+      - name: LP wallets (needs HELIUS_RPC_URL)
+        timeout-minutes: 25
+        continue-on-error: true
+        env:
+          HELIUS_RPC_URL: ${{ secrets.HELIUS_RPC_URL }}
+        run: |
+          test -n "$HELIUS_RPC_URL" || exit 0
+          python -m netyield.lps data/scan.json --out data/lps.json
+          python tools/build_site.py
+          git add site/
+          git diff --cached --quiet && exit 0
+          git commit -m "LP wallets $(date -u +%Y-%m-%dT%H:%MZ)"
           git pull --rebase origin main
           git push
