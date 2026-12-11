@@ -43,6 +43,8 @@ A dashboard that shows only fee APR says "16.6%". An LP who sat in that pool for
 | Net APY table, DEX buttons and the SOL/USDT example | Pool detail: fee tier from chain, fee APY vs IL, who provides the liquidity |
 | ![Top LP wallets](docs/screenshots/3-top-lp-wallets.png) | ![Live wallet lookup](docs/screenshots/4-live-wallet-lookup.png) |
 | Top LP wallets | Live lookup of a wallet: every LP position found onchain, with range and pool risk |
+| ![Same pair on every DEX](docs/screenshots/6-same-pair-every-dex.png) | ![30-day chart and range simulator](docs/screenshots/5-30-days-and-range-simulator.png) |
+| Same pair, every DEX: best place to LP each pair, net of IL | Live 30-day chart and the ±5% range simulator on Orca SOL/USDC |
 
 ## Try it in 60 seconds (judges)
 
