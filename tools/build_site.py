@@ -18,6 +18,9 @@ def main(src="data/scan.json", out="site"):
     json.dump({k: scan[k] for k in ("generated_at", "provenance", "source", "pool_list") if k in scan} | {"pools": pools},
               open(os.path.join(out, "scan.json"), "w"), separators=(",", ":"))
     shutil.copy(os.path.join(os.path.dirname(__file__), "page.html"), os.path.join(out, "index.html"))
+    assets = os.path.join(os.path.dirname(__file__), "assets")
+    for f in os.listdir(assets):  # logo and favicon
+        shutil.copy(os.path.join(assets, f), os.path.join(out, f))
     lps = os.path.join(os.path.dirname(src), "lps.json")
     if os.path.exists(lps):  # LP wallets per pool, from python -m netyield.lps
         shutil.copy(lps, os.path.join(out, "lps.json"))

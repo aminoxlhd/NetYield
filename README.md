@@ -1,3 +1,5 @@
+<p><img src="tools/assets/logo-banner.png" alt="NetYield" width="420"></p>
+
 # NetYield
 
 **See what you really earn as a Solana LP: swap-fee APY minus impermanent loss, with risk flags, for every pool.**
