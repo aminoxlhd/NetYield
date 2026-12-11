@@ -34,7 +34,11 @@ def b58encode(b: bytes) -> str:
 
 class Rpc:
     def __init__(self, url=None):
-        self.url = url or os.environ.get("SOLANA_RPC_URL", "https://api.mainnet-beta.solana.com")
+        # Helius first when set (bare key or full URL), then SOLANA_RPC_URL; empty values fall through.
+        h = os.environ.get("HELIUS_RPC_URL", "")
+        if h and not h.startswith("http"):
+            h = "https://mainnet.helius-rpc.com/?api-key=" + h
+        self.url = url or h or os.environ.get("SOLANA_RPC_URL") or "https://api.mainnet-beta.solana.com"
 
     def accounts(self, keys):
         out = {}

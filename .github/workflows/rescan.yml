@@ -22,7 +22,7 @@ jobs:
       - name: Scan pools (CoinGecko + Solana)
         env:
           COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
-          SOLANA_RPC_URL: ${{ secrets.SOLANA_RPC_URL }}
+          HELIUS_RPC_URL: ${{ secrets.HELIUS_RPC_URL }}
         run: |
           test -n "$COINGECKO_API_KEY" || { echo "COINGECKO_API_KEY secret missing"; exit 1; }
           python -m netyield.scan --out data/scan.json
