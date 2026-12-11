@@ -13,7 +13,7 @@ concurrency:
 jobs:
   scan:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -45,7 +45,7 @@ jobs:
           git pull --rebase origin main
           git push
       - name: LP wallets (needs HELIUS_RPC_URL)
-        timeout-minutes: 25
+        timeout-minutes: 45
         continue-on-error: true
         env:
           HELIUS_RPC_URL: ${{ secrets.HELIUS_RPC_URL }}
