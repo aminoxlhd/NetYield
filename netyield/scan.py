@@ -2,7 +2,7 @@
 
 Usage: python -m netyield.scan --pages 10 --out data/scan.json
 """
-import argparse, itertools, json, os, time
+import argparse, datetime as dt, itertools, json, os, time
 from concurrent.futures import ThreadPoolExecutor
 from .cg import CoinGecko
 from .fees import pool_fees
@@ -12,6 +12,7 @@ from .risk import assess
 
 
 MIN_APY_DAYS = 6.5
+WINDOW_TOLERANCE_DAYS = 0.5  # daily candles: the window must be days +/- half a day
 
 # venues where outsiders cannot add liquidity, so there is no LP APY to show
 # The four DEX families the page has buttons for, by CoinGecko dex id. Every pool of these
@@ -97,6 +98,33 @@ def add_history(cg, p, days=7):
     # Annualising a few hours or days of a new pool gives silly numbers, so the APY needs ~a week.
     p["young"] = not span or span < MIN_APY_DAYS
     p["net_apy_pct"] = None if p["young"] else net_apy(p["fee_apy_7d_pct"], p["il_apy_pct"])
+    check_window(p, days)
+
+
+def check_window(p, days=7, now=None):
+    """Drop 7-day numbers whose candles do not cover the last `days` days.
+
+    CoinGecko skips days without trades, so the 8 latest daily candles can span months (one pool: 190 days).
+    Its price ratio then mixes windows with the 7-day fees and the APY is wrong. Likewise a pool older than a
+    week whose candles cover only a few days is not new, it has gaps. Such pools get insufficient_7d and no
+    7-day figures, so they are left out of the 7-day ranking and the new-pool list.
+    """
+    span = p.get("window_days")
+    if span is None:
+        return p
+    age = None
+    if p.get("pool_created_at"):
+        now = now or dt.datetime.now(dt.timezone.utc)
+        created = dt.datetime.fromisoformat(p["pool_created_at"].replace("Z", "+00:00"))
+        age = (now - created).total_seconds() / 86400
+    too_long = span > days + WINDOW_TOLERANCE_DAYS
+    gaps_in_old_pool = span < days - WINDOW_TOLERANCE_DAYS and age is not None and age >= days
+    if too_long or gaps_in_old_pool:
+        p["insufficient_7d"] = True
+        p["young"] = False
+        for k in ("vol_avg_7d_usd", "fee_apy_7d_pct", "il_7d_pct", "il_apy_pct", "net_apy_pct", "net_window_pct", "net_per_day_pct"):
+            p[k] = None
+    return p
 
 
 def add_risk(cg, p):

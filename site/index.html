@@ -183,13 +183,13 @@ function detail(){const p=D.find(x=>x.address===sel);if(!p)return;$('det').hidde
  const t=p.token||{};const r=(k,v,c='')=>`<div class="row"><span class="m">${k}</span><span class="${c}">${v}</span></div>`;
  $('dbody').innerHTML=r('Swap fee',`${(p.swap_fee*100).toFixed(3)}% · LPs keep ${(p.lp_share*100).toFixed(0)}%`)+(p.dlmm_fee_now?r('Fee right now (incl. volatility fee)',(p.dlmm_fee_now*100).toFixed(3)+'%'):'')
   +r('Fee source',esc(p.fee_source))+r('TVL',fmtUsd(p.tvl_usd))+r('Volume 24h / avg 7d',fmtUsd(p.volume_24h_usd)+' / '+fmtUsd(p.vol_avg_7d_usd))
-  +r('Fee APY 24h / 7d',pct(p.fee_apy_pct)+' / '+pct(p.fee_apy_7d_pct),'p')+r('Pair price move ('+esc(p.window||'')+')',p.price_ratio_7d==null?'–':((p.price_ratio_7d-1)*100).toFixed(1)+'%')
+  +(p.insufficient_7d?r('7-day net','Insufficient 7-day data','a')+`<div class="note">CoinGecko has no daily candle for some of the last 7 days, so the 8 latest candles span ${p.window_days!=null?Math.round(p.window_days)+' days':'a different window'}. No 7-day fee, IL or net figure is shown, and the pool is left out of the 7-day ranking.</div>`:'')+r('Fee APY 24h / 7d',pct(p.fee_apy_pct)+' / '+pct(p.fee_apy_7d_pct),'p')+r('Pair price move ('+esc(p.window||'')+')',p.price_ratio_7d==null?'–':((p.price_ratio_7d-1)*100).toFixed(1)+'%')
   +r('Impermanent loss over window',pct(p.il_7d_pct,2),'r')+r('Pool created',p.pool_created_at?p.pool_created_at.slice(0,16).replace('T',' ')+' UTC':'–')
   +r('Token',t.symbol?`${esc(t.symbol)} · ${t.holders?Number(t.holders).toLocaleString()+' holders':''} · top 10 ${t.top10_pct==null?'?':t.top10_pct.toFixed(0)+'%'}`:'–')
   +r('Mint / freeze authority',`${esc(t.mint_authority||'?')} / ${esc(t.freeze_authority||'?')}`,(t.mint_authority==='yes'||t.freeze_authority==='yes')?'r':'g')
   +`<div class="row"><span class="m">Risk</span><span class="risk ${p.risk||'UNKNOWN'}">${p.risk||'?'}</span></div>`+(p.risk_reasons&&p.risk_reasons.length?`<ul class="why">${p.risk_reasons.map(w=>`<li>${esc(w)}</li>`).join('')}</ul>`:'');
  poolLps(p);pairCard(p);extras();calc()}
-function calc(){const p=D.find(x=>x.address===sel);if(!p)return;const A=+$('amt').value||0;const r=(k,v,c='')=>`<div class="row"><span>${k}</span><span class="${c}">${v}</span></div>`;const u=x=>(x<0?'-$':'$')+Math.abs(x).toFixed(2);
+function calc(){const p=D.find(x=>x.address===sel);if(!p)return;if(p.insufficient_7d){$('calc').innerHTML='<div class="note">Insufficient 7-day data for this pool: no projection. The 30-day chart and range simulator below use live data.</div>';return}const A=+$('amt').value||0;const r=(k,v,c='')=>`<div class="row"><span>${k}</span><span class="${c}">${v}</span></div>`;const u=x=>(x<0?'-$':'$')+Math.abs(x).toFixed(2);
  if(p.net_apy_pct!=null){const fd=A*p.fee_apy_7d_pct/36500,ild=A*p.il_apy_pct/36500;
   $('calc').innerHTML=r('Fees / day',u(fd),'g')+r('Impermanent loss / day',u(ild),'r')+r('Net / day','<b>'+u(fd+ild)+'</b>',sgn(fd+ild))+r('Net over 30 days','<b>'+u((fd+ild)*30)+'</b>',sgn(fd+ild))+`<div class="note">If the last 7 days repeat. Full-range position, pool-average fees.</div>`}
  else{const n=A*p.net_window_pct/100;$('calc').innerHTML=r('Net since launch','<b>'+u(n)+'</b>',sgn(n))+r('Of which IL',u(A*p.il_7d_pct/100),'r')+r('Net / day at that pace',u(A*p.net_per_day_pct/100),sgn(p.net_per_day_pct))+`<div class="note">New pool: hours of history only. Not annualised on purpose.</div>`}}
@@ -231,11 +231,11 @@ const PM=(location.pathname.match(/^\/pool\/([1-9A-HJ-NP-Za-km-z]{32,44})\/?$/)|
 const WM=(location.pathname.match(/^\/wallet\/([1-9A-HJ-NP-Za-km-z]{32,44})\/?$/)||[])[1]||null;
 if(PM||WM)document.body.classList.add('pm');
 function poolHead(p){document.title=p.name+' · NetYield';const t=(k,v,c='')=>`<div class="card"><h3>${k}</h3><div class="v ${c}" style="font-size:20px">${v}</div></div>`;
- const net=p.net_apy_pct!=null?pct(p.net_apy_pct):p.net_per_day_pct!=null?pct(p.net_per_day_pct)+'/day':'–';
+ const net=p.insufficient_7d?'<span class="a" style="font-size:15px">Insufficient 7-day data</span>':p.net_apy_pct!=null?pct(p.net_apy_pct):p.net_per_day_pct!=null?pct(p.net_per_day_pct)+'/day':'–';
  $('ph').innerHTML=`<a href="/">← All pools</a><div class="t">${esc(p.name)} <span class="dex">${esc(lbl(p.dex))}</span> <span class="risk ${p.risk||'UNKNOWN'}">${p.risk||'?'}</span>${p.live?' <span class="tag">live</span>':''}</div>
  <div class="addr">${esc(p.address)}</div>
  <div class="links"><a href="https://www.geckoterminal.com/solana/pools/${p.address}" target="_blank" rel="noopener">GeckoTerminal ↗</a><a href="https://solscan.io/account/${p.address}" target="_blank" rel="noopener">Solscan ↗</a>${p.base?`<a href="https://solscan.io/token/${p.base}" target="_blank" rel="noopener">Base token ↗</a>`:''}${p.quote?`<a href="https://solscan.io/token/${p.quote}" target="_blank" rel="noopener">Quote token ↗</a>`:''}<a href="#" id="cpa">Copy address</a></div>
- <div class="tiles">${t(p.net_apy_pct!=null?'Net APY (7d)':'Net (new pool)',net,sgn(p.net_apy_pct!=null?p.net_apy_pct:p.net_per_day_pct))}${t('Fee APY 7d',pct(p.fee_apy_7d_pct),'p')}${t('IL over window',pct(p.il_7d_pct,2),'r')}${t('TVL',fmtUsd(p.tvl_usd))}${t('Volume 24h',fmtUsd(p.volume_24h_usd))}${t('Swap fee',p.swap_fee==null?'–':(p.swap_fee*100).toFixed(3)+'%')}</div>`;
+ <div class="tiles">${t(p.net_apy_pct!=null||p.insufficient_7d?'Net APY (7d)':'Net (new pool)',net,sgn(p.net_apy_pct!=null?p.net_apy_pct:p.net_per_day_pct))}${t('Fee APY 7d',pct(p.fee_apy_7d_pct),'p')}${t('IL over window',pct(p.il_7d_pct,2),'r')}${t('TVL',fmtUsd(p.tvl_usd))}${t('Volume 24h',fmtUsd(p.volume_24h_usd))}${t('Swap fee',p.swap_fee==null?'–':(p.swap_fee*100).toFixed(3)+'%')}</div>`;
  $('cpa').onclick=e=>{e.preventDefault();navigator.clipboard&&navigator.clipboard.writeText(p.address);e.target.textContent='Copied'}}
 function walletHead(a,w){document.title='Wallet '+a.slice(0,4)+'…'+a.slice(-4)+' · NetYield';const t=(k,v,c='')=>`<div class="card"><h3>${k}</h3><div class="v ${c}" style="font-size:20px">${v}</div></div>`;
  const P=(w&&w.pools)||[],tot=P.reduce((x,p)=>x+(p.usd||0),0),inr=P.filter(p=>p.in_range),known=P.filter(p=>p.in_range!=null);
@@ -259,7 +259,7 @@ function example(){const p=D.find(x=>x.address===EXAMPLE);const e=$('ex');e.hidd
  <div><div class="s">Impermanent loss over the week</div><div class="big r">${S.il.toFixed(2)}%</div></div>`;
  e.onclick=()=>{if(!p)return;sel=EXAMPLE;detail();$('det').scrollIntoView({behavior:'smooth'})}}
 function kpis(){const D=B(),E=D.filter(p=>p.net_apy_pct!=null&&p.risk!=='HIGH'),f=E.map(p=>p.fee_apy_7d_pct).sort((a,b)=>a-b);
- $('k1').textContent=D.length.toLocaleString();$('k1s').textContent=`${D.filter(p=>p.net_apy_pct!=null).length} with 7 days · ${D.filter(p=>p.young).length} new · ${D.filter(p=>p.risk==='HIGH').length} high risk`;
+ $('k1').textContent=D.length.toLocaleString();$('k1s').textContent=`${D.filter(p=>p.net_apy_pct!=null).length} with 7 days · ${D.filter(p=>p.young).length} new · ${D.filter(p=>p.insufficient_7d).length} with gaps (not ranked) · ${D.filter(p=>p.risk==='HIGH').length} high risk`;
  $('k2').textContent=f.length?pct(f[Math.floor(f.length/2)],0):'–';$('k3').textContent=E.filter(p=>p.net_apy_pct>0).length;$('k3s').textContent=`of ${E.length} pools not high risk, 7 days`;
  const pos=E.filter(p=>p.fee_apy_7d_pct>0);$('k4').textContent=pos.length?Math.round(100*pos.filter(p=>-p.il_apy_pct>p.fee_apy_7d_pct/2).length/pos.length)+'%':'–'}
 fetch('/scan.json').then(r=>r.json()).then(j=>{D=j.pools;$('upd').textContent='Scan '+j.generated_at.replace('T',' ').slice(0,16)+' UTC · '+(j.provenance||'');
