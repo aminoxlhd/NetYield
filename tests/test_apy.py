@@ -151,3 +151,34 @@ def test_history30_running_net():
     assert [r["fees_pct"] for r in h] == [1.0, 2.0, 3.0]
     assert abs(h[1]["il_pct"] - (2 * 2 / 5 - 1) * 100) < 1e-3  # price x4 -> IL -20%
     assert h[-1]["partial"] and h[-1]["fee_apy_pct"] is None
+
+
+def _pool(window_days, created="2026-05-01T00:00:00Z"):
+    return {"window_days": window_days, "pool_created_at": created, "fee_apy_7d_pct": 592.7, "il_7d_pct": -1.8,
+            "il_apy_pct": -3.5, "net_apy_pct": 589.2, "net_window_pct": 11.0, "net_per_day_pct": 1.6, "young": False}
+
+
+def test_window_longer_than_7_days_is_insufficient():
+    import datetime as dt
+    from netyield.scan import check_window
+    now = dt.datetime(2026, 12, 13, tzinfo=dt.timezone.utc)
+    p = check_window(_pool(190.0), now=now)  # Punch / SOL: 8 daily candles spread over 190 days
+    assert p["insufficient_7d"] and p["net_apy_pct"] is None and p["fee_apy_7d_pct"] is None and not p["young"]
+
+
+def test_old_pool_with_short_window_is_insufficient_not_new():
+    import datetime as dt
+    from netyield.scan import check_window
+    now = dt.datetime(2026, 12, 13, tzinfo=dt.timezone.utc)
+    p = check_window(dict(_pool(3.0), young=True, net_apy_pct=None), now=now)
+    assert p["insufficient_7d"] and not p["young"] and p["net_window_pct"] is None
+
+
+def test_matching_window_and_new_pool_are_kept():
+    import datetime as dt
+    from netyield.scan import check_window
+    now = dt.datetime(2026, 12, 13, tzinfo=dt.timezone.utc)
+    assert "insufficient_7d" not in check_window(_pool(7.0), now=now)
+    assert "insufficient_7d" not in check_window(_pool(7.4), now=now)
+    young = check_window(dict(_pool(3.0, created="2026-12-10T00:00:00Z"), young=True, net_apy_pct=None), now=now)
+    assert "insufficient_7d" not in young and young["net_window_pct"] == 11.0
