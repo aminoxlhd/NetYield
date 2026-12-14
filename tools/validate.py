@@ -23,7 +23,12 @@ def raydium(pools):
         for p in chunk:
             x = by_id.get(p["address"])
             if x:
-                rows.append(dict(venue="Raydium", name=p["name"], fee=p["swap_fee"], their_fee=x["feeRate"],
+                # Raydium's feeRate adds the CPMM creator fee (paid to the pool creator, not to LPs) to the trade fee.
+                # LPs earn from the trade fee only, so that is what our onchain read is compared with.
+                trade = (x.get("config") or {}).get("tradeFeeRate")
+                trade = trade / 1e6 if trade is not None else x["feeRate"]
+                rows.append(dict(venue="Raydium", name=p["name"], fee=p["swap_fee"], their_fee=trade,
+                                 creator_fee=round(x["feeRate"] - trade, 9),
                                  tvl=p["tvl_usd"], their_tvl=x["tvl"], vol=p["volume_24h_usd"], their_vol=x["day"]["volume"],
                                  apy=p["fee_apy_pct"], share=p["lp_share"], their_apy=x["day"]["feeApr"]))
     return rows
@@ -33,6 +38,8 @@ def orca(pools):
     rows = []
     for p in pools:
         x = get(f"https://api.orca.so/v2/solana/pools/{p['address']}")["data"]
+        if x.get("tvlUsdc") is None or x.get("yieldOverTvl") is None:  # Orca has no stats for this pool: nothing to compare
+            continue
         rows.append(dict(venue="Orca", name=p["name"], fee=p["swap_fee"], their_fee=x["feeRate"] / 1e6,
                          tvl=p["tvl_usd"], their_tvl=float(x["tvlUsdc"]), vol=p["volume_24h_usd"],
                          their_vol=float((x.get("stats") or {}).get("24h", {}).get("volume") or 0) or None,
@@ -59,7 +66,12 @@ def main(path):
                for r in R if r["their_apy"] and r["their_vol"] and r["vol"]]
         vol = [r["vol"] / r["their_vol"] for r in R if r["their_vol"]]
         print(f"## {venue} ({len(R)} pools)\n")
-        print(f"Fee tier read from the chain equals the venue's fee rate in {fee_ok} of {len(R)} pools.\n")
+        print(f"Fee tier read from the chain equals the venue's trade fee rate in {fee_ok} of {len(R)} pools.\n")
+        cr = [r for r in R if r.get("creator_fee", 0) > 1e-9]
+        if cr:
+            print(f"{len(cr)} of these pools also charge a creator fee ({min(r['creator_fee'] for r in cr) * 100:.2f}% to "
+                  f"{max(r['creator_fee'] for r in cr) * 100:.2f}%) that goes to the pool creator, not to LPs. The venue's "
+                  f"headline fee rate includes it; NetYield's LP fee does not, on purpose.\n")
         print(f"TVL: median gap {statistics.median(tvl) * 100:.1f}%.\n")
         if vol:
             print(f"24h volume: CoinGecko / venue median {statistics.median(vol):.2f}.\n")
