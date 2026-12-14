@@ -182,3 +182,23 @@ def test_matching_window_and_new_pool_are_kept():
     assert "insufficient_7d" not in check_window(_pool(7.4), now=now)
     young = check_window(dict(_pool(3.0, created="2026-12-10T00:00:00Z"), young=True, net_apy_pct=None), now=now)
     assert "insufficient_7d" not in young and young["net_window_pct"] == 11.0
+
+
+def test_damm_v2_fee_modes():
+    import struct
+    from netyield.fees import damm_v2_fee
+
+    def acct(cliff, mode, nper, red):
+        d = bytearray(64)
+        struct.pack_into("<QB", d, 8, cliff, mode)
+        struct.pack_into("<H", d, 22, nper)
+        struct.pack_into("<Q", d, 32, red)
+        return bytes(d)
+
+    assert damm_v2_fee(acct(10_000_000, 0, 0, 0)) == 0.01
+    assert damm_v2_fee(acct(10_000_000, 0, 100, 75_000)) == 0.0025  # linear by time
+    # market-cap linear schedule (mode 3): was read as exponential and gave 1.9e79
+    assert damm_v2_fee(acct(10_000_000, 3, 100, 75_000)) == 0.0025
+    assert abs(damm_v2_fee(acct(10_000_000, 1, 10, 1_000)) - 0.01 * 0.9 ** 10) < 1e-12
+    assert damm_v2_fee(acct(10_000_000, 2, 100, 75_000)) == 0.01  # rate limiter: base fee is the cliff
+    assert 0 <= damm_v2_fee(acct(10_000_000, 4, 100, 75_000)) <= 0.01  # never above the cliff

@@ -13,6 +13,12 @@ from netyield.sim import pool_extras  # noqa: E402
 ADDR = re.compile(r"^[1-9A-HJ-NP-Za-km-z]{32,44}$")
 
 
+def _safe(e):
+    """Error text for the client, with any URL (an RPC URL can carry a key) removed."""
+    import re
+    return re.sub(r"https?://\S+", "[url]", str(e))[:200]
+
+
 class handler(BaseHTTPRequestHandler):
     def do_GET(self):
         q = parse_qs(urlparse(self.path).query)
@@ -27,7 +33,7 @@ class handler(BaseHTTPRequestHandler):
         try:
             res = pool_extras(address, usd, rng)
         except Exception as e:  # report, never crash
-            return self.send(502, {"error": f"pool extras failed: {str(e)[:200]}"}, cache=False)
+            return self.send(502, {"error": "pool extras failed: " + _safe(e)}, cache=False)
         self.send(200 if "error" not in res else 404, res, cache="error" not in res)
 
     def send(self, code, body, cache=True):

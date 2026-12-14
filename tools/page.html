@@ -1,6 +1,14 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>NetYield</title>
+<title>NetYield · net APY for Solana liquidity pools</title>
+<meta name="description" content="What a Solana liquidity provider really earns: fee yield minus impermanent loss for about 3,000 pools on Pump.fun, Meteora, Orca and Raydium. Read-only.">
+<meta property="og:title" content="NetYield · know your net before you LP">
+<meta property="og:description" content="What a Solana liquidity provider really earns: fee yield minus impermanent loss for about 3,000 pools on Pump.fun, Meteora, Orca and Raydium. Read-only.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://netyield-psi.vercel.app/">
+<meta property="og:image" content="https://netyield-psi.vercel.app/logo-banner.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0a0e16">
 <meta name="claude:search" content="A dark dashboard table of Solana liquidity pools ranked by net APY: fee yield minus impermanent loss over 7 days, with risk badges. Pick a DEX with the buttons on top (Pump.fun, Meteora, Orca, Raydium), filter by TVL and risk, switch to a new-pools tab, and click a pool to see what adding a sum would have earned per day. Also called an LP yield scanner or pool APY screener.">
 <style>
 :root{--bg:#0a0e16;--panel:#111827;--line:#1f2937;--txt:#e5e7eb;--mut:#8b95a7;--acc:#a78bfa;--red:#f43f5e;--amb:#f59e0b;--grn:#34d399}
@@ -230,6 +238,7 @@ function showS(j){const S=j.sim||{};if(S.error||!S.range){$('simout').textConten
 const PM=(location.pathname.match(/^\/pool\/([1-9A-HJ-NP-Za-km-z]{32,44})\/?$/)||[])[1]||null;
 const WM=(location.pathname.match(/^\/wallet\/([1-9A-HJ-NP-Za-km-z]{32,44})\/?$/)||[])[1]||null;
 if(PM||WM)document.body.classList.add('pm');
+const BADP=!PM&&!WM&&/^\/(pool|wallet)\//.test(location.pathname);
 function poolHead(p){document.title=p.name+' · NetYield';const t=(k,v,c='')=>`<div class="card"><h3>${k}</h3><div class="v ${c}" style="font-size:20px">${v}</div></div>`;
  const net=p.insufficient_7d?'<span class="a" style="font-size:15px">Insufficient 7-day data</span>':p.net_apy_pct!=null?pct(p.net_apy_pct):p.net_per_day_pct!=null?pct(p.net_per_day_pct)+'/day':'–';
  $('ph').innerHTML=`<a href="/">← All pools</a><div class="t">${esc(p.name)} <span class="dex">${esc(lbl(p.dex))}</span> <span class="risk ${p.risk||'UNKNOWN'}">${p.risk||'?'}</span>${p.live?' <span class="tag">live</span>':''}</div>
@@ -262,7 +271,7 @@ function kpis(){const D=B(),E=D.filter(p=>p.net_apy_pct!=null&&p.risk!=='HIGH'),
  $('k1').textContent=D.length.toLocaleString();$('k1s').textContent=`${D.filter(p=>p.net_apy_pct!=null).length} with 7 days · ${D.filter(p=>p.young).length} new · ${D.filter(p=>p.insufficient_7d).length} with gaps (not ranked) · ${D.filter(p=>p.risk==='HIGH').length} high risk`;
  $('k2').textContent=f.length?pct(f[Math.floor(f.length/2)],0):'–';$('k3').textContent=E.filter(p=>p.net_apy_pct>0).length;$('k3s').textContent=`of ${E.length} pools not high risk, 7 days`;
  const pos=E.filter(p=>p.fee_apy_7d_pct>0);$('k4').textContent=pos.length?Math.round(100*pos.filter(p=>-p.il_apy_pct>p.fee_apy_7d_pct/2).length/pos.length)+'%':'–'}
-fetch('/scan.json').then(r=>r.json()).then(j=>{D=j.pools;$('upd').textContent='Scan '+j.generated_at.replace('T',' ').slice(0,16)+' UTC · '+(j.provenance||'');
+fetch('/scan.json').then(r=>r.json()).then(j=>{D=j.pools;if(BADP){$('lk').textContent='That is not a valid Solana address. Showing all pools instead.';$('lk').style.color='var(--amb)'}$('upd').textContent='Scan '+j.generated_at.replace('T',' ').slice(0,16)+' UTC · '+(j.provenance||'');
  dexbar();opts();kpis();example();render();
  {const h=location.hash.match(/^#p=(\w+)/);if(h&&D.some(x=>x.address===h[1])){sel=h[1];detail();setTimeout(()=>$('det').scrollIntoView(),50)}}
  poolPage();

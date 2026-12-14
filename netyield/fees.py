@@ -161,18 +161,23 @@ def pumpswap_is_canonical(data: bytes):
 
 
 def damm_v2_fee(data: bytes):
-    """Pool.pool_fees.base_fee: cliff_fee_numerator u64 @8 (/1e9), fee_scheduler_mode u8 @16,
-    number_of_period u16 @22, period_frequency u64 @24, reduction_factor u64 @32.
-    With a fee schedule the fee falls from the cliff over number_of_period periods; the floor
-    (end of schedule) is returned, which is what an LP gets once the launch window has passed.
+    """Pool.pool_fees.base_fee: cliff_fee_numerator u64 @8 (/1e9), base_fee_mode u8 @16,
+    first_factor u16 @22 (number of periods), third_factor u64 @32 (reduction factor).
+    Modes 0 and 3 are linear schedules (by time / by market cap): floor = cliff - reduction * periods.
+    Modes 1 and 4 are exponential: floor = cliff * (1 - reduction/1e4) ^ periods.
+    Mode 2 is the rate limiter, whose base fee is the cliff. With a schedule the floor (end of
+    schedule) is returned, which is what an LP gets once the launch window has passed.
     The dynamic (volatility) part is ignored, so like DLMM this is a floor."""
     cliff, mode = struct.unpack_from("<QB", data, 8)
     nper = struct.unpack_from("<H", data, 22)[0]
     red = struct.unpack_from("<Q", data, 32)[0]
     fee = cliff
     if nper and red:
-        fee = cliff - red * nper if mode == 0 else cliff * (1 - red / 1e4) ** nper
-    return max(fee, 0) / 1e9
+        if mode in (0, 3):
+            fee = cliff - red * nper
+        elif mode in (1, 4) and red <= 10_000:
+            fee = cliff * (1 - red / 1e4) ** nper
+    return min(max(fee, 0), cliff) / 1e9
 
 
 def damm_v2_lp_share(data: bytes):

@@ -65,6 +65,9 @@ def apply_fee(p, fees):
         fee, share, method = None, None, "no public LP (prop AMM / order book)"
     else:
         fee, share, method = None, None, "unknown"
+    if fee is not None and not (0 <= fee <= 0.5 and 0 <= (share or 0) <= 1):
+        # a decoder that misreads an account must never reach the ranking
+        fee, share, method = None, None, f"rejected: implausible fee from {method}"
     p.update(swap_fee=fee, lp_share=share, fee_source=method)
     if p["address"] in getattr(pool_fees, "dlmm_fee_now", {}):
         p["dlmm_fee_now"] = pool_fees.dlmm_fee_now[p["address"]]
