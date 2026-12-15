@@ -93,7 +93,7 @@ def price_at(series, ts, now_price=None):
     return series[i][1]
 
 
-def position_pnl(flows, base, quote, value_now, pb_now, pq_now, series_b, series_q):
+def position_pnl(flows, base, quote, value_now, pb_now, pq_now, series_b, series_q, liquidity_now=None):
     """flows: [(unix time, {mint: delta})] for one pool. Returns the PnL dict."""
     dep = wd = 0.0
     net = {base: 0.0, quote: 0.0}
@@ -121,8 +121,10 @@ def position_pnl(flows, base, quote, value_now, pb_now, pq_now, series_b, series
         out["hold_now_usd"] = round(hold, 2)
         out["vs_hold_usd"] = round(value_now - hold, 2)
         out["vs_hold_pct"] = round((value_now - hold) / hold * 100, 2) if hold > 1 else None
-    if out.get("vs_hold_pct") is None or abs(out["vs_hold_pct"]) > 50:
-        # a position worth far more or less than the tokens this wallet put in was funded some other way
+    liq = value_now if liquidity_now is None else liquidity_now
+    hold = out.get("hold_now_usd")
+    if out.get("vs_hold_pct") is None or liq is None or abs(liq - hold) > 0.5 * hold:
+        # liquidity (before uncollected fees) worth far more or less than the tokens this wallet put in: funded some other way
         # (LP tokens or a position NFT received by transfer, a deposit from another account): no PnL claim
         for k in ("hold_now_usd", "vs_hold_usd", "vs_hold_pct"):
             out.pop(k, None)
@@ -197,7 +199,7 @@ def wallet_pnl(address, cg=None, rpc=None):
         else:
             row.update(position_pnl(flows[m["pool"]], p["base"], p["quote"], value, p.get("base_price_usd"),
                                     p.get("quote_price_usd"), series[(m["pool"], "base")],
-                                    series[(m["pool"], "quote")]))
+                                    series[(m["pool"], "quote")], liquidity_now=m["usd"]))
         out.append(row)
     done = [r for r in out if "pnl_usd" in r]
     held = [r for r in out if "vs_hold_usd" in r]
