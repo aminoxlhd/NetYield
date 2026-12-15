@@ -139,7 +139,7 @@ function lpRows(){const q=$('q').value.trim().toLowerCase();return Object.entrie
 function renderLps(){const R=lpRows();$('hd').innerHTML=['#','Wallet','Biggest position','In our pools (USD)','Pools','Activity'].map(x=>`<th>${x}</th>`).join('');
  $('more').hidden=R.length<=lim;$('cnt').textContent=W?`${Math.min(R.length,lim)} of ${R.length} wallets · from the 300 largest pools that are not high risk · click a wallet for its portfolio`:'LP data not loaded';
  $('tb').innerHTML=R.slice(0,lim).map((w,i)=>`<tr data-w="${w.a}"><td class="m">${i+1}</td><td><span class="addr">${sh(w.a)}</span>${w.kind==='program'?'<span class="tag">program</span>':''}</td><td>${esc(w.pools[0].name)} <span class="dex">${esc(lbl(w.pools[0].dex))}</span></td><td class="b">${fmtUsd(w.usd)}</td><td>${w.pools.length}</td><td class="m">${w.activity?w.activity.length+' events':''}</td></tr>`).join('');
- document.querySelectorAll('#tb tr').forEach(tr=>tr.onclick=()=>wallet(tr.dataset.w))}
+ document.querySelectorAll('#tb tr').forEach(tr=>tr.onclick=()=>{location.href='/wallet/'+tr.dataset.w})}
 let PL=null,plK='pnl_usd';
 function renderPnl(){const us=v=>v==null?'–':(v<0?'-$':'$')+Math.abs(v).toLocaleString(undefined,{maximumFractionDigits:0});
  const C=[['#'],['Wallet'],['Biggest position'],['Value now','value_usd'],['Deposited','deposited_usd'],['Taken out','withdrawn_usd'],['PnL (USD)','pnl_usd'],['PnL %','pnl_pct'],['Vs holding','vs_hold_usd']];
@@ -159,14 +159,14 @@ function wallet(a,w=W&&W[a]){$('wal').hidden=false;if(WM)walletHead(a,w);const l
  <div class="tw"><table class="lpt"><thead><tr><th>Pool</th><th>DEX</th><th>Share of pool</th><th>Value</th><th>Range</th><th>Pool net APY</th><th>Risk</th></tr></thead><tbody>${pr}</tbody></table></div>
  ${act?`<h3 style="margin-top:14px">Recent adds and removes</h3><div class="tw"><table class="lpt"><tbody>${act}</tbody></table></div>`:'<div class="note">No add / remove history: CoinGecko liquidity events cover PumpSwap and Meteora DAMM v2 pools only.</div>'}`;
  if($('wlive'))$('wlive').onclick=e=>{e.preventDefault();live(a)};
- document.querySelectorAll('#wb tr.w').forEach(tr=>tr.onclick=()=>{if(WM){location.href='/pool/'+tr.dataset.a;return}sel=tr.dataset.a;detail();$('det').scrollIntoView({behavior:'smooth'})});
+ document.querySelectorAll('#wb tr.w').forEach(tr=>tr.onclick=()=>{location.href='/pool/'+tr.dataset.a});
  pnlCard(a);if(!WM){history.replaceState(null,'','#w='+a);$('wal').scrollIntoView({behavior:'smooth'})}}
 function poolLps(p){const r=L[p.address];if(!r){$('plp').hidden=false;$('plpb').innerHTML='<div class="note">Not read ahead of time (only the 300 largest pools that are not high risk are). <a href="#" id="plive">Read its LP wallets live ↻</a></div>';$('plive').onclick=e=>{e.preventDefault();live(p.address)};return}
  $('plp').hidden=false;const ev=EV[p.address]||[];
  $('plpb').innerHTML=`<div class="note">${r.live?'<span class="tag">live</span> ':''}${r.positions==null?'':r.positions.toLocaleString()} ${r.basis==='lp_supply'?'LP-token holders read (top 20)':'open positions'}${r.burned_share?` · ${(r.burned_share*100).toFixed(1)}% of the LP is burned (locked forever)`:''}</div>
  <div class="tw"><table class="lpt"><thead><tr><th>#</th><th>Wallet</th><th>Share</th><th>Value</th><th>Range</th><th>Other pools</th></tr></thead><tbody>${r.lps.map((l,i)=>`<tr class="w" data-w="${l.wallet}"><td class="m">${i+1}</td><td><span class="addr">${sh(l.wallet)}</span>${W&&W[l.wallet]&&W[l.wallet].kind==='program'?'<span class="tag">program</span>':''}</td><td>${(l.share*100).toFixed(l.share<0.001?4:2)}%</td><td class="b">${fmtUsd(l.usd)}</td><td>${l.in_range?'<span class="g">in</span>':'<span class="a">out</span>'}</td><td class="m">${W&&W[l.wallet]?W[l.wallet].pools.length-1:0}</td></tr>`).join('')}</tbody></table></div>
  ${ev.length?`<h3 style="margin-top:14px">Latest adds and removes</h3><div class="tw"><table class="lpt"><tbody>${ev.slice(0,10).map(e=>`<tr class="w" data-w="${esc(e.wallet)}"><td>${ago(e.t)}</td><td class="${e.kind==='add'?'g':'r'}">${e.kind==='add'?'added':'removed'}</td><td><span class="addr">${sh(e.wallet||'')}</span></td><td>${fmtUsd(e.usd)}</td></tr>`).join('')}</tbody></table></div>`:''}`;
- document.querySelectorAll('#plpb tr.w').forEach(tr=>tr.onclick=()=>{if(PM)location.href='/wallet/'+tr.dataset.w;else wallet(tr.dataset.w)})}
+ document.querySelectorAll('#plpb tr.w').forEach(tr=>tr.onclick=()=>{location.href='/wallet/'+tr.dataset.w})}
 const ADDR=/^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 let PNLA=null;
 function pnlCard(a){if(PNLA===a)return;PNLA=a;$('pnl').hidden=false;
@@ -219,12 +219,12 @@ function rows(){const q=$('q').value.trim().toLowerCase(),dx=$('dex').value,tv=+
  .filter(p=>!q||p.name.toLowerCase().includes(q)||p.address.toLowerCase()===q||(p.token&&String(p.token.address).toLowerCase()===q))
  .sort((a,b)=>{const x=a[sortK],y=b[sortK];if(sortK==='risk'){const o={LOW:0,MED:1,HIGH:2};return sortD*((o[x]??3)-(o[y]??3))}
   if(typeof x==='string')return sortD*x.localeCompare(y);return sortD*((x??-1e18)-(y??-1e18))})}
-function render(){if(tab==='lps')return renderLps();if(tab==='pnl')return renderPnl();if(tab==='pairs')return renderPairs();head();const R=rows();$('cnt').textContent=`${Math.min(R.length,lim)} of ${R.length} pools shown · click a row for details`;
+function render(){if(tab==='lps')return renderLps();if(tab==='pnl')return renderPnl();if(tab==='pairs')return renderPairs();head();const R=rows();$('cnt').textContent=`${Math.min(R.length,lim)} of ${R.length} pools shown · click a row to open the pool's page`;
  $('more').hidden=R.length<=lim;$('tb').innerHTML=R.slice(0,lim).map((p,i)=>{const fee=`<span class="dex">${esc(lbl(p.dex))} · ${(p.swap_fee*100).toFixed(p.swap_fee<0.001?3:2)}%</span>`;
   const c=tab==='est'?`<td>${fmtUsd(p.tvl_usd)}</td><td>${fmtUsd(p.volume_24h_usd)}</td><td class="p">${pct(p.fee_apy_7d_pct)}</td><td class="r">${pct(p.il_apy_pct)}</td><td class="b ${sgn(p.net_apy_pct)}">${pct(p.net_apy_pct)}</td>`
    :`<td>${fmtUsd(p.tvl_usd)}</td><td>${fmtUsd(p.volume_24h_usd)}</td><td>${p.window_days<1?(p.window_days*24).toFixed(0)+' h':p.window_days.toFixed(1)+' d'}</td><td class="r">${pct(p.il_7d_pct)}</td><td class="b ${sgn(p.net_window_pct)}">${pct(p.net_window_pct)}</td><td class="${sgn(p.net_per_day_pct)}">${pct(p.net_per_day_pct)}</td>`;
   return `<tr data-a="${p.address}" class="${sel===p.address?'sel':''}"><td class="m">${i+1}</td><td><b>${esc(p.name)}</b></td><td>${fee}</td>${c}<td><span class="risk ${p.risk||'UNKNOWN'}">${p.risk||'?'}</span></td></tr>`}).join('');
- document.querySelectorAll('#tb tr').forEach(tr=>tr.onclick=()=>{sel=tr.dataset.a;render();detail()})}
+ document.querySelectorAll('#tb tr').forEach(tr=>tr.onclick=()=>{location.href='/pool/'+tr.dataset.a})}
 function detail(){const p=D.find(x=>x.address===sel);if(!p)return;$('det').hidden=false;if(PM)poolHead(p);
  $('dt').innerHTML=`${esc(p.name)} · ${esc(lbl(p.dex))} · <a href="https://www.geckoterminal.com/solana/pools/${p.address}" target="_blank" rel="noopener">pool on GeckoTerminal ↗</a>${PM?'':` · <a href="/pool/${p.address}">full pool page →</a>`}`;
  const t=p.token||{};const r=(k,v,c='')=>`<div class="row"><span class="m">${k}</span><span class="${c}">${v}</span></div>`;
@@ -245,13 +245,13 @@ const pairName=p=>p.name.replace(/\s+[\d.]+%$/,'');
 function pairCard(p){const k=pairKey(p),mt=+$('tvl').value,h=$('hide').checked,A=D.filter(x=>pairKey(x)===k&&x.net_apy_pct!=null&&(x.address===p.address||((x.tvl_usd||0)>=mt&&!(h&&x.risk==='HIGH')))).sort((a,b)=>b.net_apy_pct-a.net_apy_pct),P=A.slice(0,12);if(!P.includes(p)&&A.includes(p))P.push(p);
  if(P.length<2){$('pair').hidden=true;return}$('pair').hidden=false;
  $('pairb').innerHTML=`<div class="tw"><table class="lpt"><thead><tr><th>Pool</th><th>DEX</th><th>Fee</th><th>TVL</th><th>Fee APY 7d</th><th>IL (ann.)</th><th>Net APY</th><th>Risk</th></tr></thead><tbody>${P.map((x,i)=>`<tr class="w${x.address===p.address?' sel':''}" data-a="${x.address}"><td><b>${esc(x.name)}</b>${i===0?' <span class="tag">best net</span>':''}</td><td><span class="dex">${esc(lbl(x.dex))}</span></td><td>${(x.swap_fee*100).toFixed(3)}%</td><td>${fmtUsd(x.tvl_usd)}</td><td class="p">${pct(x.fee_apy_7d_pct)}</td><td class="r">${pct(x.il_apy_pct)}</td><td class="b ${sgn(x.net_apy_pct)}">${pct(x.net_apy_pct)}</td><td><span class="risk ${x.risk||'UNKNOWN'}">${x.risk||'?'}</span></td></tr>`).join('')}</tbody></table></div><div class="note">Same two tokens, same 7 days: the pools differ only by DEX, fee tier and who else is in them. IL is the same for every full-range position; the fees are not. Filters above apply (TVL, high risk)${A.length>P.length?`; ${A.length-P.length} more pools of this pair not shown`:''}.</div>`;
- $('pairb').querySelectorAll('tr.w').forEach(tr=>tr.onclick=()=>{if(PM)location.href='/pool/'+tr.dataset.a;else{sel=tr.dataset.a;detail()}})}
+ $('pairb').querySelectorAll('tr.w').forEach(tr=>tr.onclick=()=>{location.href='/pool/'+tr.dataset.a})}
 function pairRows(){const mt=+$('tvl').value,h=$('hide').checked,q=$('q').value.trim().toLowerCase(),G={};
  B().filter(p=>p.net_apy_pct!=null&&(p.tvl_usd||0)>=mt&&!(h&&p.risk==='HIGH')).forEach(p=>(G[pairKey(p)]=G[pairKey(p)]||[]).push(p));
  return Object.values(G).filter(P=>P.length>1&&(!q||P[0].name.toLowerCase().includes(q))).map(P=>{P.sort((a,b)=>b.net_apy_pct-a.net_apy_pct);return {P,tvl:P.reduce((s,x)=>s+(x.tvl_usd||0),0),gap:P[0].net_apy_pct-P[P.length-1].net_apy_pct}}).sort((a,b)=>b.tvl-a.tvl)}
 function renderPairs(){const R=pairRows();$('hd').innerHTML=['Pair','Pools','Total TVL','Best place to LP','Best net APY','Worst net APY','Gap'].map(x=>`<th>${x}</th>`).join('');
  $('tb').innerHTML=R.slice(0,lim).map(({P,tvl,gap})=>{const b=P[0],w=P[P.length-1];return `<tr data-a="${b.address}"><td><b>${esc(pairName(b))}</b></td><td>${P.length}</td><td>${fmtUsd(tvl)}</td><td><span class="dex">${esc(lbl(b.dex))}</span> ${(b.swap_fee*100).toFixed(3)}%</td><td class="b ${sgn(b.net_apy_pct)}">${pct(b.net_apy_pct)}</td><td class="${sgn(w.net_apy_pct)}">${pct(w.net_apy_pct)} <span class="m">${esc(lbl(w.dex))}</span></td><td class="p">${pct(gap)}</td></tr>`}).join('');
- $('tb').querySelectorAll('tr').forEach(tr=>tr.onclick=()=>{sel=tr.dataset.a;detail();$('det').scrollIntoView({behavior:'smooth'})});
+ $('tb').querySelectorAll('tr').forEach(tr=>tr.onclick=()=>{location.href='/pool/'+tr.dataset.a});
  $('more').hidden=R.length<=lim;$('cnt').textContent=`${R.length} pairs listed on 2+ pools (7 days of history) · click a row to open the best pool`}
 let XR={};
 function extras(fresh){const a=sel,usd=+$('amt').value||1000,rg=$('rng').value;if(!fresh&&XR.a===a&&XR.j){showH(XR.j);showS(XR.j);return}
@@ -305,7 +305,7 @@ function example(){const p=D.find(x=>x.address===EXAMPLE);const e=$('ex');e.hidd
  <div><div class="s">Fee APY (7 days, annualised)</div><div class="big p">${S.fee.toFixed(2)}%</div></div><div class="arrow">→</div>
  <div><div class="s">What an LP actually got vs just holding, that week</div><div class="big r">${S.net.toFixed(2)}%</div></div>
  <div><div class="s">Impermanent loss over the week</div><div class="big r">${S.il.toFixed(2)}%</div></div>`;
- e.onclick=()=>{if(!p)return;sel=EXAMPLE;detail();$('det').scrollIntoView({behavior:'smooth'})}}
+ e.onclick=()=>{location.href='/pool/'+EXAMPLE}}
 function kpis(){const D=B(),E=D.filter(p=>p.net_apy_pct!=null&&p.risk!=='HIGH'),f=E.map(p=>p.fee_apy_7d_pct).sort((a,b)=>a-b);
  $('k1').textContent=D.length.toLocaleString();$('k1s').textContent=`${D.filter(p=>p.net_apy_pct!=null).length} with 7 days · ${D.filter(p=>p.young).length} new · ${D.filter(p=>p.insufficient_7d).length} with gaps (not ranked) · ${D.filter(p=>p.risk==='HIGH').length} high risk`;
  $('k2').textContent=f.length?pct(f[Math.floor(f.length/2)],0):'–';$('k3').textContent=E.filter(p=>p.net_apy_pct>0).length;$('k3s').textContent=`of ${E.length} pools not high risk, 7 days`;
