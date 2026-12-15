@@ -34,7 +34,7 @@ NetYield reads Solana mainnet directly, read-only (no wallet, no signing).
 - Range simulator: the pool's active liquidity and price are read from the pool account, so a simulated position's share of fees is real, not assumed.
 
 ## 6. Team members' X handles
-(your X handle here)
+@Amine68078515
 
 ## 7. Any feedback on building with Coingecko API? (optional)
 - megafilter with the dexes filter made a whole-market scan possible in one pass. Very useful.
