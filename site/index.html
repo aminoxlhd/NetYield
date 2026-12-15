@@ -61,6 +61,7 @@ footer{padding:8px 24px 20px;color:var(--mut);font-size:12px;max-width:1500px;ma
 body.pm .dexbar,body.pm #ex,body.pm .kpis,body.pm #mkt,body.pm #how{display:none}
 .ph{display:none}body.pm .ph{display:block}.ph .t{font-size:26px;font-weight:800;margin:4px 0}.ph .links{display:flex;gap:12px;flex-wrap:wrap;font-size:13px;margin-top:6px}
 .ph .tiles{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin-top:12px}.ph .tiles .card{padding:10px 12px}
+#pnl .tiles{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin:10px 0 14px}#pnl .tiles .card{padding:10px 12px}@media (max-width:820px){#pnl .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:820px){.ph .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .more{margin-top:10px;background:#0d1320;border:1px solid var(--line);border-radius:8px;padding:7px 14px;color:var(--txt);cursor:pointer;font:inherit;font-size:13px}
 @media (max-width:820px){.dexbar{grid-template-columns:repeat(3,minmax(0,1fr))}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.detail{grid-template-columns:minmax(0,1fr)}.v{font-size:20px}header,main{padding-left:16px;padding-right:16px}}
@@ -98,6 +99,7 @@ body.pm .dexbar,body.pm #ex,body.pm .kpis,body.pm #mkt,body.pm #how{display:none
 <div class="card" id="simc"><h3>Range simulator · last 7 days, hour by hour</h3><div class="simf">Range ± <select id="rng"><option>1</option><option>2</option><option>5</option><option selected>10</option><option>20</option><option>50</option></select> % around the price 7 days ago, with the USD amount above <button class="more" id="simgo" style="margin:0">Simulate</button></div><div id="simout" class="note">loading…</div></div>
 <div class="card wl" id="plp" hidden><h3>Who provides the liquidity</h3><div id="plpb"></div></div>
 </section>
+<section class="card" id="pnl" hidden><h3>Profit and loss of the open positions · from this wallet's own transactions</h3><div id="pnlb"></div></section>
 <section class="card" id="wal" hidden><h3 id="wt" style="text-transform:none;letter-spacing:0;font-size:13px"></h3><div id="wb"></div></section>
 <section class="card" id="how"><h3>How the numbers are made</h3>
 <div class="s" style="font-size:13px;line-height:1.6">
@@ -147,7 +149,7 @@ function wallet(a,w=W&&W[a]){$('wal').hidden=false;if(WM)walletHead(a,w);const l
  ${act?`<h3 style="margin-top:14px">Recent adds and removes</h3><div class="tw"><table class="lpt"><tbody>${act}</tbody></table></div>`:'<div class="note">No add / remove history: CoinGecko liquidity events cover PumpSwap and Meteora DAMM v2 pools only.</div>'}`;
  if($('wlive'))$('wlive').onclick=e=>{e.preventDefault();live(a)};
  document.querySelectorAll('#wb tr.w').forEach(tr=>tr.onclick=()=>{if(WM){location.href='/pool/'+tr.dataset.a;return}sel=tr.dataset.a;detail();$('det').scrollIntoView({behavior:'smooth'})});
- if(!WM){history.replaceState(null,'','#w='+a);$('wal').scrollIntoView({behavior:'smooth'})}}
+ pnlCard(a);if(!WM){history.replaceState(null,'','#w='+a);$('wal').scrollIntoView({behavior:'smooth'})}}
 function poolLps(p){const r=L[p.address];if(!r){$('plp').hidden=false;$('plpb').innerHTML='<div class="note">Not read ahead of time (only the 300 largest pools that are not high risk are). <a href="#" id="plive">Read its LP wallets live ↻</a></div>';$('plive').onclick=e=>{e.preventDefault();live(p.address)};return}
  $('plp').hidden=false;const ev=EV[p.address]||[];
  $('plpb').innerHTML=`<div class="note">${r.live?'<span class="tag">live</span> ':''}${r.positions==null?'':r.positions.toLocaleString()} ${r.basis==='lp_supply'?'LP-token holders read (top 20)':'open positions'}${r.burned_share?` · ${(r.burned_share*100).toFixed(1)}% of the LP is burned (locked forever)`:''}</div>
@@ -155,6 +157,21 @@ function poolLps(p){const r=L[p.address];if(!r){$('plp').hidden=false;$('plpb').
  ${ev.length?`<h3 style="margin-top:14px">Latest adds and removes</h3><div class="tw"><table class="lpt"><tbody>${ev.slice(0,10).map(e=>`<tr class="w" data-w="${esc(e.wallet)}"><td>${ago(e.t)}</td><td class="${e.kind==='add'?'g':'r'}">${e.kind==='add'?'added':'removed'}</td><td><span class="addr">${sh(e.wallet||'')}</span></td><td>${fmtUsd(e.usd)}</td></tr>`).join('')}</tbody></table></div>`:''}`;
  document.querySelectorAll('#plpb tr.w').forEach(tr=>tr.onclick=()=>{if(PM)location.href='/wallet/'+tr.dataset.w;else wallet(tr.dataset.w)})}
 const ADDR=/^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+let PNLA=null;
+function pnlCard(a){if(PNLA===a)return;PNLA=a;$('pnl').hidden=false;
+ if(WM){pnl(a);return}
+ $('pnlb').innerHTML='<div class="note"><a href="#" id="pnlgo">Compute the PnL of this wallet\'s open positions ↻</a> (reads its transactions live, up to ~40 s)</div>';$('pnlgo').onclick=e=>{e.preventDefault();pnl(a)}}
+function pnl(a){$('pnlb').innerHTML='<div class="note">Reading every add, remove and fee claim of the open positions from Solana, and the prices of those days from CoinGecko… (up to ~40 s)</div>';
+ const us=v=>v==null?'–':(v<0?'-$':'$')+Math.abs(v).toLocaleString(undefined,{maximumFractionDigits:Math.abs(v)<100?2:0}),sp=v=>v==null?'':' ('+(v>0?'+':'')+v.toFixed(1)+'%)';
+ fetch('/api/pnl?address='+encodeURIComponent(a)).then(r=>r.json()).then(j=>{if(PNLA!==a)return;
+  if(j.error){$('pnlb').innerHTML='<div class="note">PnL: '+esc(j.error)+'</div>';return}
+  const T=j.total,t=(k,v,c='')=>`<div class="card"><h3>${k}</h3><div class="v ${c}" style="font-size:20px">${v}</div></div>`;
+  if(!j.positions.length){$('pnlb').innerHTML='<div class="note">No open LP position found for this wallet.</div>';return}
+  $('pnlb').innerHTML=`<div class="tiles">${t('PnL (USD)',us(T.pnl_usd)+sp(T.pnl_pct),sgn(T.pnl_usd))}${t('Vs just holding the tokens',us(T.vs_hold_usd),sgn(T.vs_hold_usd))}${t('Deposited',us(T.deposited_usd))}${t('Taken out (incl. fees claimed)',us(T.withdrawn_usd))}${t('Value now',us(T.value_usd))}</div>
+  <div class="tw"><table class="lpt"><thead><tr><th>Pool</th><th>DEX</th><th>Opened</th><th>Deposited</th><th>Taken out</th><th>Value now</th><th>PnL</th><th>Vs holding</th></tr></thead><tbody>${j.positions.map(p=>`<tr class="w" data-a="${esc(p.pool)}"><td><b>${esc(p.name)}</b></td><td><span class="dex">${esc(lbl(p.dex))}</span></td><td class="m">${p.opened?new Date(p.opened*1000).toISOString().slice(0,10):'–'}</td>${p.pnl_usd==null?`<td colspan="2" class="m" style="white-space:normal">${esc(p.note||'no price history for the deposit days')}</td><td class="b">${us(p.usd)}</td><td>–</td><td class="${sgn(p.vs_hold_usd)}">${us(p.vs_hold_usd)}${sp(p.vs_hold_pct)}</td>`:`<td>${us(p.deposited_usd)}</td><td>${us(p.withdrawn_usd)}</td><td class="b">${us(p.usd)}</td><td class="${sgn(p.pnl_usd)}">${us(p.pnl_usd)}${sp(p.pnl_pct)}</td><td class="${sgn(p.vs_hold_usd)}">${us(p.vs_hold_usd)}${sp(p.vs_hold_pct)}</td>`}</tr>`).join('')}</tbody></table></div>
+  <div class="note">PnL = value now + taken out − deposited, each deposit and withdrawal valued at the CoinGecko daily price of its day. “Vs holding” compares the position with simply keeping the same tokens (today's CoinGecko prices): it is fees earned minus impermanent loss. Value now = share of the pool × CoinGecko TVL; fees not claimed yet are not included, so the real figure is a little higher. Open positions only${j.not_read?`; ${j.not_read} smaller positions not read`:''}. Live ${j.seconds}s · ${j.generated_at.replace('T',' ').slice(0,16)} UTC.</div>`;
+  document.querySelectorAll('#pnlb tr.w').forEach(tr=>tr.onclick=()=>{location.href='/pool/'+tr.dataset.a})}).catch(()=>{$('pnlb').innerHTML='<div class="note">PnL could not be read right now (the wallet may have too long a history). Try again.</div>'})}
+
 function live(a){$('lk').innerHTML='Reading Solana and CoinGecko live for <span class="addr">'+esc(a)+'</span>… (up to ~15 s)';
  fetch('/api/lookup?address='+encodeURIComponent(a)).then(r=>r.json()).then(j=>{
   if(j.error){$('lk').textContent='Live lookup: '+j.error;if(PM&&!D.some(x=>x.address===PM))$('ph').innerHTML='<a href="/">← All pools</a><div class="note">'+esc(j.error)+'</div>';return}
@@ -256,7 +273,7 @@ function walletHead(a,w){document.title='Wallet '+a.slice(0,4)+'…'+a.slice(-4)
  <div class="tiles">${t('LP value',fmtUsd(tot))}${t('Pools',P.length)}${t('In range',known.length?`${inr.length} of ${known.length}`:'–')}${t('Value-weighted net APY',wv?pct(wn/wv):'–',sgn(wv?wn:null))}${t('Net / day at pool average',wv?(day<0?'-$':'$')+Math.abs(day).toFixed(0):'–',sgn(wv?day:null))}${t('By DEX',Object.entries(dx).sort((x,y)=>y[1]-x[1]).slice(0,2).map(([k,v])=>`${fam(k)} ${tot?Math.round(v/tot*100):0}%`).join(' · ')||'–')}</div>
  <div class="note">Net / day assumes each position earns its pool's 7-day average (full range). Concentrated positions earn and lose more.</div>`;
  $('cpa').onclick=e=>{e.preventDefault();navigator.clipboard&&navigator.clipboard.writeText(a);e.target.textContent='Copied'}}
-function walletPage(){if(!WM)return;$('ph').innerHTML='<a href="/">← All pools</a><div class="note">Reading this wallet live from Solana and CoinGecko… (up to ~15 s)</div>';if(W&&W[WM])wallet(WM);live(WM)}
+function walletPage(){if(!WM)return;$('ph').innerHTML='<a href="/">← All pools</a><div class="note">Reading this wallet live from Solana and CoinGecko… (up to ~15 s)</div>';if(W&&W[WM])wallet(WM);pnlCard(WM);live(WM)}
 function poolPage(){if(!PM)return;sel=PM;if(D.some(x=>x.address===PM))detail();else{$('ph').innerHTML='<div class="note">Reading this pool live from Solana and CoinGecko…</div>';live(PM)}}
 const EXAMPLE='3nMFwZXwY1s1M5s8vYAHqd4wGs4iSxXE4LRoUMMYqEgF';
 // The card keeps the 8 Dec 2026 scan (the week SOL fell 17%): a fixed, dated example. The pool detail it opens is today's data.

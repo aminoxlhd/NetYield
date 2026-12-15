@@ -202,3 +202,36 @@ def test_damm_v2_fee_modes():
     assert abs(damm_v2_fee(acct(10_000_000, 1, 10, 1_000)) - 0.01 * 0.9 ** 10) < 1e-12
     assert damm_v2_fee(acct(10_000_000, 2, 100, 75_000)) == 0.01  # rate limiter: base fee is the cliff
     assert 0 <= damm_v2_fee(acct(10_000_000, 4, 100, 75_000)) <= 0.01  # never above the cliff
+
+
+def test_pnl_flows_and_prices():
+    from netyield.pnl import tx_flow, price_at, position_pnl, WSOL
+    W, TOK = "wallet", "TokenMint"
+    tb = lambda mint, owner, amt, dec: {"mint": mint, "owner": owner, "uiTokenAmount": {"amount": str(amt), "decimals": dec}}
+    tx = {"transaction": {"message": {"accountKeys": [{"pubkey": W}, {"pubkey": "pool"}]}},
+          "meta": {"err": None, "fee": 5000, "preBalances": [3_000_000_000, 0], "postBalances": [1_999_995_000, 0],
+                   "preTokenBalances": [tb(TOK, W, 500_000_000, 6), tb(TOK, "other", 9, 6)],
+                   "postTokenBalances": [tb(TOK, W, 100_000_000, 6)]}}
+    f = tx_flow(tx, W, [TOK, WSOL])
+    assert abs(f[TOK] + 400) < 1e-9 and abs(f[WSOL] + 1.0) < 1e-9  # 400 tokens and 1 SOL went in; the fee is not a deposit
+    assert tx_flow({**tx, "meta": {**tx["meta"], "err": {"x": 1}}}, W, [TOK]) is None  # failed tx: nothing moved
+
+    day = 86400
+    series = [(10 * day, 2.0), (11 * day, 3.0), (12 * day, 4.0)]
+    assert price_at(series, 11 * day + 100) == 3.0
+    assert price_at(series, 12 * day + 2 * day, now_price=5.0) == 5.0  # after the last candle: today's price
+    assert price_at(series, 1 * day) is None  # long before the history starts: unknown, never guessed
+    assert price_at([], 5) is None
+
+    # deposit 400 TOK at $2 + 1 SOL at $100 = $900; later claim 10 TOK at $3; now worth $1000, TOK $2.5, SOL $90
+    flows = [(10 * day, {TOK: -400.0, WSOL: -1.0}), (11 * day, {TOK: 10.0, WSOL: 0.0})]
+    sol = [(10 * day, 100.0), (11 * day, 95.0)]
+    r = position_pnl(flows, TOK, WSOL, 1000.0, 2.5, 90.0, series, sol)
+    assert r["deposited_usd"] == 900.0 and r["withdrawn_usd"] == 30.0 and r["pnl_usd"] == 130.0
+    assert r["hold_now_usd"] == 390 * 2.5 + 90 and r["vs_hold_usd"] == round(1000 - (390 * 2.5 + 90), 2)
+    # deposit older than the price history: no USD PnL, the comparison with holding still stands
+    r = position_pnl([(1 * day, {TOK: -400.0, WSOL: -1.0})], TOK, WSOL, 1000.0, 2.5, 90.0, series, sol)
+    assert "pnl_usd" not in r and "vs_hold_usd" in r and "note" in r
+    # position worth far more than what the wallet put in: flows incomplete, no claim at all
+    r = position_pnl([(10 * day, {TOK: -1.0, WSOL: 0.0})], TOK, WSOL, 1000.0, 2.5, 90.0, series, sol)
+    assert "pnl_usd" not in r and "vs_hold_usd" not in r

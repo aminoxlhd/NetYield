@@ -9,6 +9,10 @@
   "api/pool.py": {
    "maxDuration": 60,
    "includeFiles": "netyield/**"
+  },
+  "api/pnl.py": {
+   "maxDuration": 60,
+   "includeFiles": "netyield/**"
   }
  },
  "headers": [

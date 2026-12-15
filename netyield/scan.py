@@ -44,6 +44,7 @@ def pool_row(row):
         "fdv_usd": f(a.get("fdv_usd")),
         "base_price_native": f(a.get("base_token_price_native_currency")),
         "base_price_usd": f(a.get("base_token_price_usd")),
+        "quote_price_usd": f(a.get("quote_token_price_usd")),
         "base": _tok(row, "base_token"),
         "quote": _tok(row, "quote_token"),
     }

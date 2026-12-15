@@ -33,6 +33,7 @@ A dashboard that shows only fee APR says "16.6%". An LP who sat in that pool for
 - **Range simulator** (live, Orca and Raydium CLMM): pick an amount and a range (±1% to ±50%); NetYield replays the last 7 days hour by hour and shows time in range, fees, IL and net vs holding, next to a full-range position.
 - **A page for every pool** (`/pool/<address>`): headline numbers, fee tier and its source, risk reasons, the same pair on other DEXes, the 30-day chart, the range simulator and who provides the liquidity. Works for any pool, also ones outside the scan (read live).
 - **A page for every wallet** (`/wallet/<address>`): LP value, number of pools, how many positions are in range, value-weighted net APY, net per day at pool average, split by DEX, and every position read live. Pool and wallet pages link to each other.
+- **Real PnL of any wallet's open positions** (on the wallet page, `/api/pnl`): every add, remove and fee claim is read from the position's own Solana transactions and valued at the CoinGecko daily price of that day. For each position: deposited, taken out, value now, PnL in USD, and the result against simply holding the same tokens (fees earned minus impermanent loss). When the deposits do not explain a position, or are older than the price history, the page says so instead of guessing.
 - **No misleading 7-day numbers**: CoinGecko skips daily candles on days without trades. A pool whose candles do not cover exactly the last 7 days is taken out of the ranking and shows "Insufficient 7-day data" instead of a number.
 - **Fresh data**: a GitHub Actions workflow rescans every 6 hours and the site redeploys on its own.
 - **Fee tier read from the chain**, not guessed (CoinGecko's `pool_fee_percentage` is null for most Solana pools).
@@ -71,6 +72,7 @@ All market data comes from the CoinGecko onchain (GeckoTerminal) Pro API, `x-cg-
 | `/networks/solana/pools/multi/{addresses}` | Live lookup: up to 30 pools per call (the pools a wallet is in) |
 | `/networks/solana/pools/{pool}/ohlcv/day` and `/hour` | Price ratio over 7 days → impermanent loss and net APY; hourly bars for pools younger than a day |
 | `/networks/solana/pools/{pool}/ohlcv/day?limit=31` | 30-day chart: daily fees and running IL / net (live, `/api/pool`) |
+| `/networks/solana/pools/{pool}/ohlcv/day?token=base` and `token=quote` | USD price of each token on the day of every deposit and withdrawal → wallet PnL (live, `/api/pnl`) |
 | `/networks/solana/pools/{pool}/ohlcv/hour?limit=169` | Range simulator: hourly price and volume of the last 7 days (live, `/api/pool`) |
 | `/networks/solana/pools/{pool}/info` | Token risk: mint/freeze authority, honeypot, holder distribution, developer holding, GT score |
 | `/networks/solana/pools/{pool}/liquidity_events` | Add/remove history in the wallet view (CoinGecko covers PumpSwap and Meteora DAMM v2) |
@@ -99,7 +101,7 @@ python -m netyield.scan --out data/scan.json      # pools, onchain fees, IL, net
 python -m netyield.lps data/scan.json --out data/lps.json   # top LP wallets (4-30 min by RPC plan, needs a Helius RPC)
 python tools/build_site.py                        # page + data into site/
 python -m http.server -d site 8000                # open http://localhost:8000
-python -m pytest -q                               # 21 tests
+python -m pytest -q                               # 22 tests
 python tools/validate.py data/scan.json > VALIDATION.md
 ```
 
@@ -126,6 +128,7 @@ Live lookup locally: `python -c "from netyield.lookup import lookup; import json
 - Concentrated-liquidity pools: IL uses the full-range formula `2√r/(1+r) − 1`; a narrow in-range position has more IL (and more fees) than shown.
 - Meteora DLMM fees use the base fee as a floor when the variable fee is not active at scan time.
 - The table is a snapshot from the last scan (every 6 hours, time shown on the page); pool pages, wallet pages and live lookup read the chain in real time.
+- Wallet PnL covers open positions only (up to 12 per wallet, 100 transactions each); value now is the share of the pool × CoinGecko TVL without unclaimed fees; USD PnL needs the deposit to be inside CoinGecko's daily history (about 6 months), older positions show the comparison with holding only; SOL rent of position accounts counts as a small deposit.
 - Pools without a candle on each of the last 7 days get no 7-day figures at all (about 2% of pools).
 - Range simulator: the pool's active liquidity is today's value, held constant over the 7 days; only Orca and Raydium CLMM pools for now (Meteora DLMM bins next).
 - 30-day chart: daily fee APY uses today's TVL (CoinGecko OHLCV has no TVL history).
@@ -133,4 +136,4 @@ Live lookup locally: `python -c "from netyield.lookup import lookup; import json
 
 ## Layout
 
-`netyield/cg.py` CoinGecko client · `fees.py` onchain fee decoders · `history.py`, `apy.py` IL and net APY · `risk.py` risk flags · `scan.py` the scan · `lps.py` LP positions and wallets · `lookup.py` live lookup · `sim.py` 30-day history and range simulator · `api/lookup.py` Vercel function · `tools/page.html` the page · `tests/`.
+`netyield/cg.py` CoinGecko client · `fees.py` onchain fee decoders · `history.py`, `apy.py` IL and net APY · `risk.py` risk flags · `scan.py` the scan · `lps.py` LP positions and wallets · `pnl.py` wallet PnL from its transactions · `lookup.py` live lookup · `sim.py` 30-day history and range simulator · `api/lookup.py` Vercel function · `tools/page.html` the page · `tests/`.

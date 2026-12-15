@@ -1,0 +1,211 @@
+"""Profit and loss of a wallet's open LP positions, from its own transactions.
+
+For every open position found by lookup_wallet, the history of the position account (or the LP token
+account) is read from Solana: each add, remove and fee claim changes the wallet's balance of the pool's
+two tokens. Those flows give
+
+  deposited / withdrawn   tokens in and out, valued in USD at the CoinGecko daily price of that day
+  value now               share of the pool x CoinGecko TVL (unclaimed fees are not included)
+  PnL                     value now + withdrawn - deposited
+  vs holding              value now - (net tokens put in, at today's CoinGecko price):
+                          what providing liquidity added or cost compared with just keeping the tokens
+
+Read-only. Used by the Vercel function api/pnl.py and by `python -m netyield.pnl <wallet>`.
+"""
+import bisect, json, sys, time, urllib.request
+from concurrent.futures import ThreadPoolExecutor
+
+from .cg import CoinGecko
+from .lookup import lookup_wallet
+from .lps import Rpc
+
+WSOL = "So11111111111111111111111111111111111111112"
+MAX_POSITIONS, MAX_SIGS, MAX_TXS, BUDGET_S = 12, 100, 240, 42
+
+
+def tx_flow(tx, wallet, mints):
+    """Change of the wallet's balance of each mint in one parsed transaction (UI units).
+    Wrapped SOL counts together with native SOL (network fee added back), since LP deposits wrap and unwrap."""
+    meta = tx.get("meta") or {}
+    if meta.get("err") is not None:
+        return None
+    out = {m: 0.0 for m in mints}
+    for sign, key in ((-1, "preTokenBalances"), (1, "postTokenBalances")):
+        for b in meta.get(key) or []:
+            if b.get("owner") == wallet and b.get("mint") in out:
+                ta = b["uiTokenAmount"]
+                out[b["mint"]] += sign * int(ta["amount"]) / 10 ** ta["decimals"]
+    if WSOL in out:
+        keys = [k["pubkey"] if isinstance(k, dict) else k for k in tx["transaction"]["message"]["accountKeys"]]
+        if wallet in keys:
+            i = keys.index(wallet)
+            lam = meta["postBalances"][i] - meta["preBalances"][i] + (meta.get("fee", 0) if i == 0 else 0)
+            out[WSOL] += lam / 1e9
+    return out
+
+
+def _raw(url, method, params):
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
+    for attempt in range(4):
+        try:
+            req = urllib.request.Request(url, body, {"Content-Type": "application/json"})
+            with urllib.request.urlopen(req, timeout=20) as r:
+                j = json.load(r)
+            if "error" in j:
+                if j["error"].get("code") == 429:
+                    time.sleep(1 + attempt)
+                    continue
+                return None
+            return j["result"]
+        except urllib.error.HTTPError as e:
+            if e.code == 429 or e.code >= 500:
+                time.sleep(1 + attempt)
+                continue
+            return None
+        except Exception:
+            return None
+    return None
+
+
+def daily_prices(cg, pool, token):
+    """[(unix day start, close USD)] ascending, for the pool's base or quote token."""
+    try:
+        d = cg.get(f"/networks/solana/pools/{pool}/ohlcv/day", aggregate=1, limit=1000, currency="usd", token=token)
+    except Exception:
+        return []
+    rows = ((d.get("data") or {}).get("attributes") or {}).get("ohlcv_list") or []
+    return sorted((int(r[0]), float(r[4])) for r in rows if r[4])
+
+
+def price_at(series, ts, now_price=None):
+    """Close of the daily candle that contains ts (or the nearest earlier one); today's price for a tx of today."""
+    if not series:
+        return None
+    i = bisect.bisect_right(series, (ts, float("inf"))) - 1
+    if i < 0:
+        return series[0][1] if series[0][0] - ts < 2 * 86400 else None
+    if i == len(series) - 1 and now_price and ts - series[i][0] > 86400:
+        return now_price
+    return series[i][1]
+
+
+def position_pnl(flows, base, quote, value_now, pb_now, pq_now, series_b, series_q):
+    """flows: [(unix time, {mint: delta})] for one pool. Returns the PnL dict."""
+    dep = wd = 0.0
+    net = {base: 0.0, quote: 0.0}
+    priced = True
+    for ts, f in flows:
+        usd = 0.0
+        for mint, series, now in ((base, series_b, pb_now), (quote, series_q, pq_now)):
+            d = f.get(mint, 0.0)
+            if not d:
+                continue
+            net[mint] -= d
+            px = price_at(series, ts, now)
+            if px is None:
+                priced = False
+            else:
+                usd += d * px
+        if usd < 0:
+            dep -= usd
+        else:
+            wd += usd
+    out = {"net_in": {"base": net[base], "quote": net[quote]}, "txs": len(flows),
+           "opened": min((t for t, _ in flows), default=None)}
+    if pb_now is not None and pq_now is not None and value_now is not None:
+        hold = net[base] * pb_now + net[quote] * pq_now
+        out["hold_now_usd"] = round(hold, 2)
+        out["vs_hold_usd"] = round(value_now - hold, 2)
+        out["vs_hold_pct"] = round((value_now - hold) / hold * 100, 2) if hold > 1 else None
+    if out.get("vs_hold_pct") is None or abs(out["vs_hold_pct"]) > 50:
+        # a position worth far more or less than the tokens this wallet put in was funded some other way
+        # (LP tokens or a position NFT received by transfer, a deposit from another account): no PnL claim
+        for k in ("hold_now_usd", "vs_hold_usd", "vs_hold_pct"):
+            out.pop(k, None)
+        out["note"] = "the deposits of this wallet do not explain the position (funded by a transfer?): no PnL"
+        return out
+    if not priced:
+        out["note"] = "deposit older than CoinGecko's daily price history (6 months): no USD PnL, vs holding only"
+    if priced and dep > 0 and value_now is not None:
+        out.update(deposited_usd=round(dep, 2), withdrawn_usd=round(wd, 2),
+                   pnl_usd=round(value_now + wd - dep, 2), pnl_pct=round((value_now + wd - dep) / dep * 100, 2))
+    return out
+
+
+def wallet_pnl(address, cg=None, rpc=None):
+    cg, rpc = cg or CoinGecko(min_interval=0.05), rpc or Rpc(min_interval=0.02)
+    t0 = time.time()
+    w = lookup_wallet(address, cg, rpc, analyse=False)
+    pos = [m for m in w["positions"] if m.get("pool_info") and m.get("accounts") and m.get("usd")]
+    skipped = len(w["positions"]) - len(pos[:MAX_POSITIONS])
+    pos = pos[:MAX_POSITIONS]
+    with ThreadPoolExecutor(8) as ex:
+        # 1) signatures of every position account
+        jobs = [(m["pool"], a) for m in pos for a in m["accounts"]]
+        sigs = {m["pool"]: {} for m in pos}
+        partial = set()
+        for (pool, _), res in zip(jobs, ex.map(lambda j: _raw(rpc.url, "getSignaturesForAddress",
+                                                              [j[1], {"limit": MAX_SIGS}]), jobs)):
+            if res is None or len(res) >= MAX_SIGS:
+                partial.add(pool)
+            for s in res or []:
+                if s.get("err") is None:
+                    sigs[pool][s["signature"]] = s.get("blockTime") or 0
+        # 2) transactions, largest positions first, inside the time and count budget
+        todo = []
+        for m in pos:
+            room = MAX_TXS - len(todo)
+            mine = sorted(sigs[m["pool"]].items(), key=lambda x: x[1])
+            if len(mine) > room:
+                partial.add(m["pool"])
+                mine = []
+            todo += [(m["pool"], s) for s, _ in mine]
+
+        def get_tx(job):
+            if time.time() - t0 > BUDGET_S:
+                return None
+            return _raw(rpc.url, "getTransaction", [job[1], {"encoding": "jsonParsed",
+                                                              "maxSupportedTransactionVersion": 0}])
+        txs = list(ex.map(get_tx, todo))
+        # 3) daily USD prices of both tokens of every pool (CoinGecko)
+        pj = [(m["pool"], t) for m in pos for t in ("base", "quote")]
+        series = dict(zip(pj, ex.map(lambda j: daily_prices(cg, *j), pj)))
+    rpc.calls += len(jobs) + len(todo)
+    flows = {m["pool"]: [] for m in pos}
+    for (pool, sig), tx in zip(todo, txs):
+        if tx is None:
+            partial.add(pool)
+            continue
+        info = next(m["pool_info"] for m in pos if m["pool"] == pool)
+        f = tx_flow(tx, address, [info["base"], info["quote"]])
+        if f and any(abs(v) > 0 for v in f.values()):
+            flows[pool].append((tx.get("blockTime") or 0, f))
+    out = []
+    for m in pos:
+        p = m["pool_info"]
+        row = {"pool": m["pool"], "name": p["name"], "dex": p["dex"], "usd": m["usd"], "share": m["share"],
+               "in_range": m["in_range"], "positions": m["positions"]}
+        if m["pool"] in partial or not flows[m["pool"]]:
+            row["note"] = "history too long or unreadable: no PnL" if m["pool"] in partial else "no deposit found"
+        else:
+            row.update(position_pnl(flows[m["pool"]], p["base"], p["quote"], m["usd"], p.get("base_price_usd"),
+                                    p.get("quote_price_usd"), series[(m["pool"], "base")],
+                                    series[(m["pool"], "quote")]))
+        out.append(row)
+    done = [r for r in out if "pnl_usd" in r]
+    held = [r for r in out if "vs_hold_usd" in r]
+    tot = {"positions": len(out), "with_pnl": len(done), "value_usd": round(sum(r["usd"] for r in done), 2),
+           "deposited_usd": round(sum(r["deposited_usd"] for r in done), 2),
+           "withdrawn_usd": round(sum(r["withdrawn_usd"] for r in done), 2),
+           "pnl_usd": round(sum(r["pnl_usd"] for r in done), 2),
+           "vs_hold_usd": round(sum(r["vs_hold_usd"] for r in held), 2)}
+    tot["pnl_pct"] = round(tot["pnl_usd"] / tot["deposited_usd"] * 100, 2) if tot["deposited_usd"] else None
+    return {"type": "wallet_pnl", "address": address, "positions": out, "total": tot, "not_read": skipped,
+            "method": "wallet token flows in each position's own transactions; USD at CoinGecko daily closes; "
+                      "value now = pool share x CoinGecko TVL, unclaimed fees not included; open positions only",
+            "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "provenance": "live",
+            "seconds": round(time.time() - t0, 1), "coingecko_calls": cg.calls, "rpc_calls": rpc.calls}
+
+
+if __name__ == "__main__":
+    print(json.dumps(wallet_pnl(sys.argv[1]), indent=1))
