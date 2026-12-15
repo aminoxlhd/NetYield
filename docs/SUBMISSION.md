@@ -23,6 +23,7 @@ CoinGecko's onchain API is the market-data backbone. Without it there is no prod
 - Live 30-day chart and range simulator: daily OHLCV (31 candles) and hourly OHLCV (169 candles) are fetched live per pool. The simulator replays the last 7 days hour by hour for a concentrated position.
 - Risk flags: /pools/{pool}/info gives mint and freeze authority, honeypot flag, holder concentration, developer holding and GT score.
 - Live lookup: /pools/multi prices every pool a wallet is in. liquidity_events gives add and remove history for PumpSwap and Meteora DAMM v2 pools.
+- Wallet PnL: /pools/{pool}/ohlcv/day (token=base and token=quote) gives the USD price of each token on the day of every deposit and withdrawal, so each open position gets a real PnL and a result against simply holding.
 
 Every page that shows this data carries "Data by CoinGecko".
 
