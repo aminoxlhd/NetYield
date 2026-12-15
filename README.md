@@ -4,7 +4,7 @@
 
 **See what you really earn as a Solana LP: swap-fee APY minus impermanent loss, with risk flags, for every pool.**
 
-**Live app: https://netyield-psi.vercel.app** · Data by [CoinGecko API](https://www.coingecko.com/en/api) · Read-only, no wallet, no signing.
+**Live app: https://netyield-psi.vercel.app** · **[Demo video (2:49)](https://youtu.be/v3dKml7MWj4)** · Data by [CoinGecko API](https://www.coingecko.com/en/api) · Read-only, no wallet, no signing.
 
 Built for the CoinGecko × Superteam "Long Tail" hackathon (Trading track). The repo was created on 5 Dec 2026; everything here was built inside the 1–15 Dec window.
 

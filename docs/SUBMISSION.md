@@ -10,7 +10,7 @@ https://netyield-psi.vercel.app
 https://github.com/aminoxlhd/NetYield
 
 ## 2. Demo video, up to 3 minutes
-(paste your YouTube or Loom link here; script in docs/DEMO.md)
+https://youtu.be/v3dKml7MWj4
 
 ## 3. Project name and one-line pitch
 NetYield: see what you really earn as a Solana LP. Fee APY minus impermanent loss, with risk flags, for about 3,000 pools on PumpSwap, Meteora, Orca and Raydium, plus a page for every pool and every LP wallet.
@@ -59,4 +59,4 @@ NetYield reads Solana mainnet directly, read-only (no wallet, no signing).
 - 2 to 4 screenshots: yes (6 in the README).
 - New project, built from 5 Dec 2026 (inside the 1 to 15 Dec window): stated in the README.
 - CoinGecko attribution wherever data is shown: header and footer of every page.
-- Demo video up to 3 minutes: to record.
+- Demo video up to 3 minutes: https://youtu.be/v3dKml7MWj4
