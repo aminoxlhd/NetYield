@@ -23,7 +23,7 @@ CoinGecko's onchain API is the market-data backbone. Without it there is no prod
 - Live 30-day chart and range simulator: daily OHLCV (31 candles) and hourly OHLCV (169 candles) are fetched live per pool. The simulator replays the last 7 days hour by hour for a concentrated position.
 - Risk flags: /pools/{pool}/info gives mint and freeze authority, honeypot flag, holder concentration, developer holding and GT score.
 - Live lookup: /pools/multi prices every pool a wallet is in. liquidity_events gives add and remove history for PumpSwap and Meteora DAMM v2 pools.
-- Wallet PnL: /pools/{pool}/ohlcv/day (token=base and token=quote) gives the USD price of each token on the day of every deposit and withdrawal, so each open position gets a real PnL and a result against simply holding.
+- Wallet PnL: /pools/{pool}/ohlcv/day (token=base and token=quote) gives the USD price of each token on the day of every deposit and withdrawal, so each open position gets a real PnL and a result against simply holding. The same prices value the positions a wallet has already closed, and rank the largest LP wallets by real PnL.
 
 Every page that shows this data carries "Data by CoinGecko".
 
@@ -33,6 +33,7 @@ NetYield reads Solana mainnet directly, read-only (no wallet, no signing).
 - Fee tiers from the chain: CoinGecko's pool fee is empty for most Solana pools, so we decode each pool's own account: Orca Whirlpool fee and protocol fee, Meteora DLMM base and variable fee, Meteora DAMM v2 fee scheduler, Raydium CLMM and CPMM AmmConfig, Raydium AMM v4, and the PumpSwap fee config. We keep only the share that reaches LPs. Checked against Raydium's and Orca's own APIs: 89 of 89 pools match.
 - LP positions: we read every position account of a pool (Orca, Raydium CLMM, Meteora DAMM v2 position NFTs; Meteora DLMM bins from BinArray accounts; LP-token holders for PumpSwap and Raydium AMM v4 / CPMM), value each one at the current price, and find its owner. That gives "who provides the liquidity" for each pool and a page for every wallet with all its positions, in range or out.
 - Range simulator: the pool's active liquidity and price are read from the pool account, so a simulated position's share of fees is real, not assumed.
+- Wallet PnL: each position's own transactions give every deposit, withdrawal and fee claim; fees earned and not collected yet are computed from chain state (fee growth inside the range from Orca and Raydium tick arrays, per-bin fee growth on Meteora DLMM), with no transaction simulated.
 
 ## 6. Team members' X handles
 @Amine68078515
