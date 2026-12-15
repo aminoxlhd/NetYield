@@ -178,9 +178,11 @@ def wallet_pnl(address, cg=None, rpc=None):
         series = dict(zip(pj, ex.map(lambda j: daily_prices(cg, *j), pj)))
     rpc.calls += len(jobs) + len(todo)
     flows = {m["pool"]: [] for m in pos}
+    unread = set()
     for (pool, sig), tx in zip(todo, txs):
         if tx is None:
             partial.add(pool)
+            unread.add(pool)
             continue
         info = next(m["pool_info"] for m in pos if m["pool"] == pool)
         f = tx_flow(tx, address, [info["base"], info["quote"]])
@@ -195,7 +197,9 @@ def wallet_pnl(address, cg=None, rpc=None):
                "unclaimed_usd": m.get("fees_usd"), "share": m["share"],
                "in_range": m["in_range"], "positions": m["positions"]}
         if m["pool"] in partial or not flows[m["pool"]]:
-            row["note"] = "history too long or unreadable: no PnL" if m["pool"] in partial else "no deposit found"
+            row["note"] = ("no deposit found" if m["pool"] not in partial else
+                           "transactions could not be read in time (busy RPC): try again" if m["pool"] in unread
+                           else "more transactions than one request can read: no PnL")
         else:
             row.update(position_pnl(flows[m["pool"]], p["base"], p["quote"], value, p.get("base_price_usd"),
                                     p.get("quote_price_usd"), series[(m["pool"], "base")],
