@@ -12,15 +12,18 @@ two tokens. Those flows give
 
 Read-only. Used by the Vercel function api/pnl.py and by `python -m netyield.pnl <wallet>`.
 """
-import bisect, json, sys, time, urllib.request
+import bisect, json, os, re, sys, time, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 from .cg import CoinGecko
-from .lookup import lookup_wallet
+from .fees import ORCA, RAY_CLMM, RAY_CPMM, DLMM, PUMPSWAP, DAMM_V2
+from .lookup import lookup_wallet, cg_pools
 from .lps import Rpc
 
 WSOL = "So11111111111111111111111111111111111111112"
-MAX_POSITIONS, MAX_SIGS, MAX_TXS, BUDGET_S = 12, 100, 240, 42
+MAX_POSITIONS, MAX_SIGS, MAX_TXS = 12, 100, 240
+BUDGET_S = float(os.environ.get("NETYIELD_PNL_BUDGET_S", 42))  # seconds of RPC reading per request
+THREADS = int(os.environ.get("NETYIELD_PNL_THREADS", 8))  # lower it on a rate-limited public RPC
 
 
 def tx_flow(tx, wallet, mints):
@@ -46,7 +49,7 @@ def tx_flow(tx, wallet, mints):
 
 def _raw(url, method, params):
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
-    for attempt in range(4):
+    for attempt in range(6):
         try:
             req = urllib.request.Request(url, body, {"Content-Type": "application/json"})
             with urllib.request.urlopen(req, timeout=20) as r:
@@ -139,7 +142,7 @@ def wallet_pnl(address, cg=None, rpc=None):
     pos = [m for m in w["positions"] if m.get("pool_info") and m.get("accounts") and m.get("usd")]
     skipped = len(w["positions"]) - len(pos[:MAX_POSITIONS])
     pos = pos[:MAX_POSITIONS]
-    with ThreadPoolExecutor(8) as ex:
+    with ThreadPoolExecutor(THREADS) as ex:
         # 1) signatures of every position account
         jobs = [(m["pool"], a) for m in pos for a in m["accounts"]]
         sigs = {m["pool"]: {} for m in pos}
@@ -207,5 +210,136 @@ def wallet_pnl(address, cg=None, rpc=None):
             "seconds": round(time.time() - t0, 1), "coingecko_calls": cg.calls, "rpc_calls": rpc.calls}
 
 
+# --- closed positions, from the wallet's own recent history ---
+POOL_SPACE = {ORCA: (653, 653), RAY_CLMM: (1544, 1544), DLMM: (904, 904), DAMM_V2: (1112, 1112),
+              RAY_CPMM: (637, 637), PUMPSWAP: (211, 320)}
+LP_IX = re.compile(r"liquidity|position|collect|claim|^deposit|^withdraw", re.I)
+HISTORY_TXS, MAX_CLOSED = 200, 12
+
+
+def lp_programs(tx):
+    """DEX programs that ran a liquidity instruction (not a swap) in this transaction, from its logs."""
+    out, stack = set(), []
+    for line in (tx.get("meta") or {}).get("logMessages") or []:
+        m = re.match(r"Program (\w+) invoke \[(\d+)\]", line)
+        if m:
+            stack = stack[:int(m.group(2)) - 1] + [m.group(1)]
+            continue
+        m = re.match(r"Program log: Instruction: (\w+)", line)
+        if m and stack and stack[-1] in POOL_SPACE and LP_IX.search(m.group(1)) and "swap" not in m.group(1).lower():
+            out.add(stack[-1])
+        elif re.match(r"Program \w+ (success|failed)", line) and stack:
+            stack.pop()
+    return out
+
+
+def dex_accounts(tx, programs):
+    """Accounts passed to the instructions of those programs (top level and inner)."""
+    msg = tx["transaction"]["message"]
+    ixs = list(msg.get("instructions") or [])
+    for inner in (tx.get("meta") or {}).get("innerInstructions") or []:
+        ixs += inner.get("instructions") or []
+    out = []
+    for ix in ixs:
+        if ix.get("programId") in programs:
+            out += ix.get("accounts") or []
+    return out
+
+
+def closed_pnl(flows, base, quote, pb_now, pq_now, series_b, series_q):
+    """PnL of a pool the wallet has left: withdrawn - deposited, and the result against having kept the tokens."""
+    r = position_pnl(flows, base, quote, None, pb_now, pq_now, series_b, series_q)
+    r.pop("note", None)
+    flows = sorted(flows, key=lambda x: x[0])
+    first = sum(flows[0][1].get(m, 0.0) * (p or 0) for m, p in ((base, pb_now), (quote, pq_now))) if flows else 0
+    if first >= 0:  # the oldest flow we see is a withdrawal: the deposit is older than the transactions read
+        return {**r, "note": "opened before the transactions read: no PnL"}
+    dep = wd = 0.0
+    for ts, f in flows:
+        usd = 0.0
+        for mint, series, now in ((base, series_b, pb_now), (quote, series_q, pq_now)):
+            px = price_at(series, ts, now) if f.get(mint) else 0.0
+            if px is None:
+                return {**r, "note": "older than CoinGecko's daily price history: no USD PnL"}
+            usd += f.get(mint, 0.0) * px
+        dep, wd = (dep - usd, wd) if usd < 0 else (dep, wd + usd)
+    if dep <= 0 or wd > 5 * dep:
+        return {**r, "note": "the deposits read do not explain the withdrawals: no PnL"}
+    r.update(deposited_usd=round(dep, 2), withdrawn_usd=round(wd, 2), pnl_usd=round(wd - dep, 2),
+             pnl_pct=round((wd - dep) / dep * 100, 2), closed=max(t for t, _ in flows))
+    if pb_now is not None and pq_now is not None:
+        r["vs_hold_usd"] = round(-(r["net_in"]["base"] * pb_now + r["net_in"]["quote"] * pq_now), 2)
+    return r
+
+
+def wallet_closed(address, cg=None, rpc=None):
+    """Pools this wallet provided liquidity to in its last HISTORY_TXS transactions and has since left."""
+    cg, rpc = cg or CoinGecko(min_interval=0.05), rpc or Rpc(min_interval=0.02)
+    t0 = time.time()
+    open_pools = {m["pool"] for m in lookup_wallet(address, cg, rpc, analyse=False)["positions"]}
+    sigs = _raw(rpc.url, "getSignaturesForAddress", [address, {"limit": HISTORY_TXS}]) or []
+    sigs = [s for s in sigs if s.get("err") is None]
+
+    def get_tx(s):
+        if time.time() - t0 > BUDGET_S:
+            return None
+        return _raw(rpc.url, "getTransaction", [s["signature"], {"encoding": "jsonParsed",
+                                                                  "maxSupportedTransactionVersion": 0}])
+    with ThreadPoolExecutor(THREADS) as ex:
+        txs = list(ex.map(get_tx, sigs))
+        lp = []
+        for tx in txs:
+            progs = lp_programs(tx) if tx else set()
+            if progs:
+                lp.append((tx, list(dict.fromkeys(dex_accounts(tx, progs)))))
+        cand = list(dict.fromkeys(a for _, accs in lp for a in accs))
+        chunks = [cand[i:i + 100] for i in range(0, len(cand), 100)]
+        space = {}
+        for chunk, res in zip(chunks, ex.map(lambda c: _raw(rpc.url, "getMultipleAccounts", [
+                c, {"encoding": "base64", "dataSlice": {"offset": 0, "length": 0}}]), chunks)):
+            for k, v in zip(chunk, (res or {}).get("value") or []):
+                if v and v["owner"] in POOL_SPACE and POOL_SPACE[v["owner"]][0] <= v.get("space", 0) <= POOL_SPACE[v["owner"]][1]:
+                    space[k] = v["owner"]
+        by_pool = {}
+        for tx, accs in lp:
+            pools = [a for a in accs if a in space]
+            if len(pools) == 1 and pools[0] not in open_pools:
+                by_pool.setdefault(pools[0], []).append(tx)
+        recent = sorted(by_pool, key=lambda p: -max(t.get("blockTime") or 0 for t in by_pool[p]))[:MAX_CLOSED]
+        info = cg_pools(cg, recent)
+        recent = [p for p in recent if p in info]
+        pj = [(p, t) for p in recent for t in ("base", "quote")]
+        series = dict(zip(pj, ex.map(lambda j: daily_prices(cg, *j), pj)))
+    rpc.calls += 1 + len(sigs) + len(chunks)
+    out = []
+    for pool in recent:
+        p = info[pool]
+        flows = []
+        for tx in by_pool[pool]:
+            f = tx_flow(tx, address, [p["base"], p["quote"]])
+            if f and any(abs(v) > 0 for v in f.values()):
+                flows.append((tx.get("blockTime") or 0, f))
+        if not flows:
+            continue
+        out.append({"pool": pool, "name": p["name"], "dex": p["dex"],
+                    **closed_pnl(flows, p["base"], p["quote"], p.get("base_price_usd"), p.get("quote_price_usd"),
+                                 series[(pool, "base")], series[(pool, "quote")])})
+    done = [r for r in out if "pnl_usd" in r]
+    tot = {"positions": len(out), "with_pnl": len(done),
+           "deposited_usd": round(sum(r["deposited_usd"] for r in done), 2),
+           "withdrawn_usd": round(sum(r["withdrawn_usd"] for r in done), 2),
+           "pnl_usd": round(sum(r["pnl_usd"] for r in done), 2),
+           "vs_hold_usd": round(sum(r.get("vs_hold_usd") or 0 for r in done), 2)}
+    tot["pnl_pct"] = round(tot["pnl_usd"] / tot["deposited_usd"] * 100, 2) if tot["deposited_usd"] else None
+    read = sum(1 for t in txs if t)
+    return {"type": "wallet_closed", "address": address, "positions": out, "total": tot,
+            "transactions_read": read, "oldest": min((t.get("blockTime") or 0 for t in txs if t), default=None),
+            "complete": read == len(sigs) and len(sigs) < HISTORY_TXS,
+            "method": "liquidity instructions (not swaps) in the wallet's latest transactions, grouped by pool; "
+                      "USD at CoinGecko daily closes; pools the wallet still has a position in are left out",
+            "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "provenance": "live",
+            "seconds": round(time.time() - t0, 1), "coingecko_calls": cg.calls, "rpc_calls": rpc.calls}
+
+
 if __name__ == "__main__":
-    print(json.dumps(wallet_pnl(sys.argv[1]), indent=1))
+    print(json.dumps((wallet_closed if "--closed" in sys.argv else wallet_pnl)(sys.argv[1]), indent=1))

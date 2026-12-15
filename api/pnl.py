@@ -1,4 +1,4 @@
-"""Vercel Python function: GET /api/pnl?address=<wallet> -> PnL of its open LP positions from its own transactions (JSON).
+"""Vercel Python function: GET /api/pnl?address=<wallet>[&closed=1] -> PnL of its open LP positions from its own transactions (JSON).
 
 Needs the project environment variables COINGECKO_API_KEY and HELIUS_RPC_URL (a Helius mainnet URL; getProgramAccounts
 and DAS are used). Read-only. Responses are cached by Vercel's CDN for 5 minutes per address.
@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from netyield.pnl import wallet_pnl  # noqa: E402
+from netyield.pnl import wallet_pnl, wallet_closed  # noqa: E402
 
 ADDR = re.compile(r"^[1-9A-HJ-NP-Za-km-z]{32,44}$")
 
@@ -26,7 +26,7 @@ class handler(BaseHTTPRequestHandler):
         if not ADDR.match(address):
             return self.send(400, {"error": "address must be a Solana address"}, cache=False)
         try:
-            res = wallet_pnl(address)
+            res = (wallet_closed if (q.get("closed") or [""])[0] == "1" else wallet_pnl)(address)
         except Exception as e:  # report, never crash
             return self.send(502, {"error": "pnl failed: " + _safe(e)}, cache=False)
         self.send(200 if "error" not in res else 404, res, cache="error" not in res)
