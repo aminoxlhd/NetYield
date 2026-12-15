@@ -23,6 +23,7 @@ main{padding:16px 24px;display:grid;grid-template-columns:minmax(0,1fr);gap:14px
 h3{margin:0 0 6px;font-size:11.5px;color:var(--mut);font-weight:600;text-transform:uppercase;letter-spacing:.8px}
 .v{font-size:24px;font-weight:800}.s{color:var(--mut);font-size:12px}
 .tabs{display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap}
+a.wl{color:var(--acc);text-decoration:underline;text-underline-offset:3px}
 .tab{padding:6px 12px;border-radius:8px;background:#0d1320;border:1px solid var(--line);color:var(--mut);cursor:pointer;font-size:13px}
 .tab.on{background:#1c1636;border-color:var(--acc);color:#fff}
 .filters{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
@@ -97,7 +98,7 @@ body.pm .dexbar,body.pm #ex,body.pm .kpis,body.pm #mkt,body.pm #how{display:none
 <div class="card wl" id="pair" hidden><h3>Same pair on other DEXes</h3><div id="pairb"></div></div>
 <div class="card chart" id="h30"><h3>Last 30 days · full-range LP who joined 30 days ago</h3><div id="h30b" class="note">loading live history…</div></div>
 <div class="card" id="simc"><h3>Range simulator · last 7 days, hour by hour</h3><div class="simf">Range ± <select id="rng"><option>1</option><option>2</option><option>5</option><option selected>10</option><option>20</option><option>50</option></select> % around the price 7 days ago, with the USD amount above <button class="more" id="simgo" style="margin:0">Simulate</button></div><div id="simout" class="note">loading…</div></div>
-<div class="card wl" id="plp" hidden><h3>Who provides the liquidity</h3><div id="plpb"></div></div>
+<div class="card wl" id="plp" hidden><h3>Who provides the liquidity · click a wallet to open its page</h3><div id="plpb"></div></div>
 </section>
 <section class="card" id="pnl" hidden><h3>Profit and loss of the open positions · from this wallet's own transactions</h3><div id="pnlb"></div></section>
 <section class="card" id="pnc" hidden><h3>Closed positions · pools this wallet has left, from its latest transactions</h3><div id="pncb"></div></section>
@@ -138,7 +139,7 @@ function lpRows(){const q=$('q').value.trim().toLowerCase();return Object.entrie
  .filter(w=>!fam||w.pools.some(p=>famOf(p.dex)===fam)).filter(w=>!q||w.a.toLowerCase()===q||w.pools.some(p=>p.name.toLowerCase().includes(q)))}
 function renderLps(){const R=lpRows();$('hd').innerHTML=['#','Wallet','Biggest position','In our pools (USD)','Pools','Activity'].map(x=>`<th>${x}</th>`).join('');
  $('more').hidden=R.length<=lim;$('cnt').textContent=W?`${Math.min(R.length,lim)} of ${R.length} wallets · from the 300 largest pools that are not high risk · click a wallet for its portfolio`:'LP data not loaded';
- $('tb').innerHTML=R.slice(0,lim).map((w,i)=>`<tr data-w="${w.a}"><td class="m">${i+1}</td><td><span class="addr">${sh(w.a)}</span>${w.kind==='program'?'<span class="tag">program</span>':''}</td><td>${esc(w.pools[0].name)} <span class="dex">${esc(lbl(w.pools[0].dex))}</span></td><td class="b">${fmtUsd(w.usd)}</td><td>${w.pools.length}</td><td class="m">${w.activity?w.activity.length+' events':''}</td></tr>`).join('');
+ $('tb').innerHTML=R.slice(0,lim).map((w,i)=>`<tr data-w="${w.a}"><td class="m">${i+1}</td><td><a class="addr wl" href="/wallet/${w.a}">${sh(w.a)} →</a>${w.kind==='program'?'<span class="tag">program</span>':''}</td><td>${esc(w.pools[0].name)} <span class="dex">${esc(lbl(w.pools[0].dex))}</span></td><td class="b">${fmtUsd(w.usd)}</td><td>${w.pools.length}</td><td class="m">${w.activity?w.activity.length+' events':''}</td></tr>`).join('');
  document.querySelectorAll('#tb tr').forEach(tr=>tr.onclick=()=>{location.href='/wallet/'+tr.dataset.w})}
 let PL=null,plK='pnl_usd';
 function renderPnl(){const us=v=>v==null?'–':(v<0?'-$':'$')+Math.abs(v).toLocaleString(undefined,{maximumFractionDigits:0});
@@ -147,7 +148,7 @@ function renderPnl(){const us=v=>v==null?'–':(v<0?'-$':'$')+Math.abs(v).toLoca
  if(!PL){$('tb').innerHTML='';$('more').hidden=true;$('cnt').textContent='Wallet PnL not computed yet (it refreshes after each rescan). Open any wallet to compute its PnL live.';return}
  const R=PL.wallets.slice().sort((x,y)=>(y[plK]??-1e99)-(x[plK]??-1e99));
  $('more').hidden=R.length<=lim;$('cnt').textContent=`${Math.min(R.length,lim)} of ${R.length} wallets · open positions of the largest LP wallets, from their own transactions · ${PL.generated_at.replace('T',' ').slice(0,16)} UTC · click a column to sort, a wallet for the detail`;
- $('tb').innerHTML=R.slice(0,lim).map((w,i)=>`<tr data-w="${w.a}"><td class="m">${i+1}</td><td><span class="addr">${sh(w.a)}</span></td><td>${esc(w.top||'')} <span class="m">${w.with_pnl} of ${w.positions} read</span></td><td class="b">${us(w.value_usd)}</td><td>${us(w.deposited_usd)}</td><td>${us(w.withdrawn_usd)}</td><td class="${sgn(w.pnl_usd)}">${us(w.pnl_usd)}</td><td class="${sgn(w.pnl_pct)}">${w.pnl_pct==null?'–':pct(w.pnl_pct)}</td><td class="${sgn(w.vs_hold_usd)}">${us(w.vs_hold_usd)}</td></tr>`).join('');
+ $('tb').innerHTML=R.slice(0,lim).map((w,i)=>`<tr data-w="${w.a}"><td class="m">${i+1}</td><td><a class="addr wl" href="/wallet/${w.a}">${sh(w.a)} →</a></td><td>${esc(w.top||'')} <span class="m">${w.with_pnl} of ${w.positions} read</span></td><td class="b">${us(w.value_usd)}</td><td>${us(w.deposited_usd)}</td><td>${us(w.withdrawn_usd)}</td><td class="${sgn(w.pnl_usd)}">${us(w.pnl_usd)}</td><td class="${sgn(w.pnl_pct)}">${w.pnl_pct==null?'–':pct(w.pnl_pct)}</td><td class="${sgn(w.vs_hold_usd)}">${us(w.vs_hold_usd)}</td></tr>`).join('');
  document.querySelectorAll('#hd th').forEach(th=>{if(th.dataset.k)th.onclick=()=>{plK=th.dataset.k;renderPnl()}});
  document.querySelectorAll('#tb tr').forEach(tr=>tr.onclick=()=>{location.href='/wallet/'+tr.dataset.w})}
 function wallet(a,w=W&&W[a]){$('wal').hidden=false;if(WM)walletHead(a,w);const liveBtn=w&&w.live?'<span class="tag">live, all DEXes</span>':` · <a href="#" id="wlive">Load live (all DEXes) ↻</a>`;
@@ -164,7 +165,7 @@ function wallet(a,w=W&&W[a]){$('wal').hidden=false;if(WM)walletHead(a,w);const l
 function poolLps(p){const r=L[p.address];if(!r){$('plp').hidden=false;$('plpb').innerHTML='<div class="note">Not read ahead of time (only the 300 largest pools that are not high risk are). <a href="#" id="plive">Read its LP wallets live ↻</a></div>';$('plive').onclick=e=>{e.preventDefault();live(p.address)};return}
  $('plp').hidden=false;const ev=EV[p.address]||[];
  $('plpb').innerHTML=`<div class="note">${r.live?'<span class="tag">live</span> ':''}${r.positions==null?'':r.positions.toLocaleString()} ${r.basis==='lp_supply'?'LP-token holders read (top 20)':'open positions'}${r.burned_share?` · ${(r.burned_share*100).toFixed(1)}% of the LP is burned (locked forever)`:''}</div>
- <div class="tw"><table class="lpt"><thead><tr><th>#</th><th>Wallet</th><th>Share</th><th>Value</th><th>Range</th><th>Other pools</th></tr></thead><tbody>${r.lps.map((l,i)=>`<tr class="w" data-w="${l.wallet}"><td class="m">${i+1}</td><td><span class="addr">${sh(l.wallet)}</span>${W&&W[l.wallet]&&W[l.wallet].kind==='program'?'<span class="tag">program</span>':''}</td><td>${(l.share*100).toFixed(l.share<0.001?4:2)}%</td><td class="b">${fmtUsd(l.usd)}</td><td>${l.in_range?'<span class="g">in</span>':'<span class="a">out</span>'}</td><td class="m">${W&&W[l.wallet]?W[l.wallet].pools.length-1:0}</td></tr>`).join('')}</tbody></table></div>
+ <div class="tw"><table class="lpt"><thead><tr><th>#</th><th>Wallet</th><th>Share</th><th>Value</th><th>Range</th><th>Other pools</th></tr></thead><tbody>${r.lps.map((l,i)=>`<tr class="w" data-w="${l.wallet}"><td class="m">${i+1}</td><td><a class="addr wl" href="/wallet/${l.wallet}">${sh(l.wallet)} →</a>${W&&W[l.wallet]&&W[l.wallet].kind==='program'?'<span class="tag">program</span>':''}</td><td>${(l.share*100).toFixed(l.share<0.001?4:2)}%</td><td class="b">${fmtUsd(l.usd)}</td><td>${l.in_range?'<span class="g">in</span>':'<span class="a">out</span>'}</td><td class="m">${W&&W[l.wallet]?W[l.wallet].pools.length-1:0}</td></tr>`).join('')}</tbody></table></div>
  ${ev.length?`<h3 style="margin-top:14px">Latest adds and removes</h3><div class="tw"><table class="lpt"><tbody>${ev.slice(0,10).map(e=>`<tr class="w" data-w="${esc(e.wallet)}"><td>${ago(e.t)}</td><td class="${e.kind==='add'?'g':'r'}">${e.kind==='add'?'added':'removed'}</td><td><span class="addr">${sh(e.wallet||'')}</span></td><td>${fmtUsd(e.usd)}</td></tr>`).join('')}</tbody></table></div>`:''}`;
  document.querySelectorAll('#plpb tr.w').forEach(tr=>tr.onclick=()=>{location.href='/wallet/'+tr.dataset.w})}
 const ADDR=/^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
