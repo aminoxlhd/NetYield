@@ -79,7 +79,7 @@ body.pm .dexbar,body.pm #ex,body.pm .kpis,body.pm #mkt,body.pm #how{display:none
 <div class="card"><h3>IL ate more than half the fees</h3><div class="v r" id="k4">–</div><div class="s">of the pools with positive fee APY</div></div>
 </section>
 <section class="card" id="mkt">
-<div class="tabs"><span class="tab on" data-t="est">Established pools (7 days)</span><span class="tab" data-t="young">New pools (under a week)</span><span class="tab" data-t="pairs">Same pair, every DEX</span><span class="tab" data-t="lps">Top LP wallets</span></div>
+<div class="tabs"><span class="tab on" data-t="est">Established pools (7 days)</span><span class="tab" data-t="young">New pools (under a week)</span><span class="tab" data-t="pairs">Same pair, every DEX</span><span class="tab" data-t="lps">Top LP wallets</span><span class="tab" data-t="pnl">Best LPs by real PnL</span></div>
 <div class="filters">
 <input type="search" id="q" placeholder="Search a token or pair, or paste ANY pool or wallet address and press Enter"><button class="more" id="lkb" style="margin:0">Look up live</button>
 <select id="dex"><option value="">All pool types</option></select>
@@ -140,6 +140,16 @@ function renderLps(){const R=lpRows();$('hd').innerHTML=['#','Wallet','Biggest p
  $('more').hidden=R.length<=lim;$('cnt').textContent=W?`${Math.min(R.length,lim)} of ${R.length} wallets · from the 300 largest pools that are not high risk · click a wallet for its portfolio`:'LP data not loaded';
  $('tb').innerHTML=R.slice(0,lim).map((w,i)=>`<tr data-w="${w.a}"><td class="m">${i+1}</td><td><span class="addr">${sh(w.a)}</span>${w.kind==='program'?'<span class="tag">program</span>':''}</td><td>${esc(w.pools[0].name)} <span class="dex">${esc(lbl(w.pools[0].dex))}</span></td><td class="b">${fmtUsd(w.usd)}</td><td>${w.pools.length}</td><td class="m">${w.activity?w.activity.length+' events':''}</td></tr>`).join('');
  document.querySelectorAll('#tb tr').forEach(tr=>tr.onclick=()=>wallet(tr.dataset.w))}
+let PL=null,plK='pnl_usd';
+function renderPnl(){const us=v=>v==null?'–':(v<0?'-$':'$')+Math.abs(v).toLocaleString(undefined,{maximumFractionDigits:0});
+ const C=[['#'],['Wallet'],['Biggest position'],['Value now','value_usd'],['Deposited','deposited_usd'],['Taken out','withdrawn_usd'],['PnL (USD)','pnl_usd'],['PnL %','pnl_pct'],['Vs holding','vs_hold_usd']];
+ $('hd').innerHTML=C.map(([n,k])=>`<th data-k="${k||''}"${k?' style="cursor:pointer"':''}>${n}${k===plK?' ▾':''}</th>`).join('');
+ if(!PL){$('tb').innerHTML='';$('more').hidden=true;$('cnt').textContent='Wallet PnL not computed yet (it refreshes after each rescan). Open any wallet to compute its PnL live.';return}
+ const R=PL.wallets.slice().sort((x,y)=>(y[plK]??-1e99)-(x[plK]??-1e99));
+ $('more').hidden=R.length<=lim;$('cnt').textContent=`${Math.min(R.length,lim)} of ${R.length} wallets · open positions of the largest LP wallets, from their own transactions · ${PL.generated_at.replace('T',' ').slice(0,16)} UTC · click a column to sort, a wallet for the detail`;
+ $('tb').innerHTML=R.slice(0,lim).map((w,i)=>`<tr data-w="${w.a}"><td class="m">${i+1}</td><td><span class="addr">${sh(w.a)}</span></td><td>${esc(w.top||'')} <span class="m">${w.with_pnl} of ${w.positions} read</span></td><td class="b">${us(w.value_usd)}</td><td>${us(w.deposited_usd)}</td><td>${us(w.withdrawn_usd)}</td><td class="${sgn(w.pnl_usd)}">${us(w.pnl_usd)}</td><td class="${sgn(w.pnl_pct)}">${w.pnl_pct==null?'–':pct(w.pnl_pct)}</td><td class="${sgn(w.vs_hold_usd)}">${us(w.vs_hold_usd)}</td></tr>`).join('');
+ document.querySelectorAll('#hd th').forEach(th=>{if(th.dataset.k)th.onclick=()=>{plK=th.dataset.k;renderPnl()}});
+ document.querySelectorAll('#tb tr').forEach(tr=>tr.onclick=()=>{location.href='/wallet/'+tr.dataset.w})}
 function wallet(a,w=W&&W[a]){$('wal').hidden=false;if(WM)walletHead(a,w);const liveBtn=w&&w.live?'<span class="tag">live, all DEXes</span>':` · <a href="#" id="wlive">Load live (all DEXes) ↻</a>`;
  if(!w){$('wt').innerHTML=`Wallet <span class="addr">${esc(a)}</span>${liveBtn}`;$('wb').innerHTML=`<div class="note">No LP position in the 300 largest pools we read ahead of time. ${sol(esc(a))}</div>`;$('wlive').onclick=e=>{e.preventDefault();live(a)};$('wal').scrollIntoView({behavior:'smooth'});return}
  $('wt').innerHTML=`Wallet <span class="addr">${a}</span>${w.kind==='program'?'<span class="tag">program account</span>':''} · ${sol(a)} · <a href="https://jup.ag/portfolio/${a}" target="_blank" rel="noopener">Portfolio on Jupiter ↗</a>${WM?(w.live?'':' · <span class="tag">loading live…</span>'):liveBtn+` · <a href="/wallet/${a}">full wallet page →</a>`}`;
@@ -208,7 +218,7 @@ function rows(){const q=$('q').value.trim().toLowerCase(),dx=$('dex').value,tv=+
  .filter(p=>!q||p.name.toLowerCase().includes(q)||p.address.toLowerCase()===q||(p.token&&String(p.token.address).toLowerCase()===q))
  .sort((a,b)=>{const x=a[sortK],y=b[sortK];if(sortK==='risk'){const o={LOW:0,MED:1,HIGH:2};return sortD*((o[x]??3)-(o[y]??3))}
   if(typeof x==='string')return sortD*x.localeCompare(y);return sortD*((x??-1e18)-(y??-1e18))})}
-function render(){if(tab==='lps')return renderLps();if(tab==='pairs')return renderPairs();head();const R=rows();$('cnt').textContent=`${Math.min(R.length,lim)} of ${R.length} pools shown · click a row for details`;
+function render(){if(tab==='lps')return renderLps();if(tab==='pnl')return renderPnl();if(tab==='pairs')return renderPairs();head();const R=rows();$('cnt').textContent=`${Math.min(R.length,lim)} of ${R.length} pools shown · click a row for details`;
  $('more').hidden=R.length<=lim;$('tb').innerHTML=R.slice(0,lim).map((p,i)=>{const fee=`<span class="dex">${esc(lbl(p.dex))} · ${(p.swap_fee*100).toFixed(p.swap_fee<0.001?3:2)}%</span>`;
   const c=tab==='est'?`<td>${fmtUsd(p.tvl_usd)}</td><td>${fmtUsd(p.volume_24h_usd)}</td><td class="p">${pct(p.fee_apy_7d_pct)}</td><td class="r">${pct(p.il_apy_pct)}</td><td class="b ${sgn(p.net_apy_pct)}">${pct(p.net_apy_pct)}</td>`
    :`<td>${fmtUsd(p.tvl_usd)}</td><td>${fmtUsd(p.volume_24h_usd)}</td><td>${p.window_days<1?(p.window_days*24).toFixed(0)+' h':p.window_days.toFixed(1)+' d'}</td><td class="r">${pct(p.il_7d_pct)}</td><td class="b ${sgn(p.net_window_pct)}">${pct(p.net_window_pct)}</td><td class="${sgn(p.net_per_day_pct)}">${pct(p.net_per_day_pct)}</td>`;
@@ -303,10 +313,11 @@ fetch('/scan.json').then(r=>r.json()).then(j=>{D=j.pools;if(BADP){$('lk').textCo
  dexbar();opts();kpis();example();render();
  {const h=location.hash.match(/^#p=(\w+)/);if(h&&D.some(x=>x.address===h[1])){sel=h[1];detail();setTimeout(()=>$('det').scrollIntoView(),50)}}
  poolPage();
+ fetch('/pnl.json').then(r=>r.ok?r.json():null).then(j=>{PL=j;if(tab==='pnl')render()}).catch(()=>{});
  fetch('/lps.json').then(r=>r.ok?r.json():null).then(j=>{if(PM&&D.some(x=>x.address===PM&&!x.live)&&!(j&&j.pools[PM]))live(PM);if(!j){walletPage();return}Object.assign(L,j.pools);W=j.wallets;EV=Object.assign(j.events||{},EV);if(tab==='lps')render();if(sel)detail();walletPage();const m=location.hash.match(/^#w=(\w+)/);if(m)wallet(m[1])}).catch(()=>{})})
  .catch(e=>{$('upd').textContent='could not load scan.json';});
 $('simgo').onclick=()=>extras(true);
-document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.remove('on'));t.classList.add('on');tab=t.dataset.t;lim=200;$('dex').disabled=$('tvl').disabled=$('hide').disabled=tab==='lps';sortK=tab==='est'?'net_apy_pct':'net_per_day_pct';sortD=-1;render()});
+document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.remove('on'));t.classList.add('on');tab=t.dataset.t;lim=200;$('dex').disabled=$('tvl').disabled=$('hide').disabled=tab==='lps'||tab==='pnl';sortK=tab==='est'?'net_apy_pct':'net_per_day_pct';sortD=-1;render()});
 ['q','dex','tvl','hide'].forEach(id=>$(id).addEventListener('input',()=>{lim=200;render()}));
 $('q').addEventListener('keydown',e=>{if(e.key==='Enter')go()});$('lkb').onclick=()=>{const v=$('q').value.trim();if(ADDR.test(v))live(v);else $('lk').textContent='Paste a Solana pool or wallet address first.'};$('more').onclick=()=>{lim+=200;render()};$('amt').addEventListener('input',calc);
 </script></body></html>
