@@ -101,7 +101,7 @@ python -m netyield.scan --out data/scan.json      # pools, onchain fees, IL, net
 python -m netyield.lps data/scan.json --out data/lps.json   # top LP wallets (4-30 min by RPC plan, needs a Helius RPC)
 python tools/build_site.py                        # page + data into site/
 python -m http.server -d site 8000                # open http://localhost:8000
-python -m pytest -q                               # 22 tests
+python -m pytest -q                               # 23 tests
 python tools/validate.py data/scan.json > VALIDATION.md
 ```
 

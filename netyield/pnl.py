@@ -5,7 +5,8 @@ account) is read from Solana: each add, remove and fee claim changes the wallet'
 two tokens. Those flows give
 
   deposited / withdrawn   tokens in and out, valued in USD at the CoinGecko daily price of that day
-  value now               share of the pool x CoinGecko TVL (unclaimed fees are not included)
+  value now               share of the pool x CoinGecko TVL + the fees earned and not collected yet
+                          (netyield/unclaimed.py: Orca, Raydium CLMM, Meteora DLMM)
   PnL                     value now + withdrawn - deposited
   vs holding              value now - (net tokens put in, at today's CoinGecko price):
                           what providing liquidity added or cost compared with just keeping the tokens
@@ -186,18 +187,22 @@ def wallet_pnl(address, cg=None, rpc=None):
     out = []
     for m in pos:
         p = m["pool_info"]
-        row = {"pool": m["pool"], "name": p["name"], "dex": p["dex"], "usd": m["usd"], "share": m["share"],
+        # value now = liquidity + the fees earned and not collected yet (when they could be read on chain)
+        value = round(m["usd"] + (m.get("fees_usd") or 0), 2)
+        row = {"pool": m["pool"], "name": p["name"], "dex": p["dex"], "usd": value, "liquidity_usd": m["usd"],
+               "unclaimed_usd": m.get("fees_usd"), "share": m["share"],
                "in_range": m["in_range"], "positions": m["positions"]}
         if m["pool"] in partial or not flows[m["pool"]]:
             row["note"] = "history too long or unreadable: no PnL" if m["pool"] in partial else "no deposit found"
         else:
-            row.update(position_pnl(flows[m["pool"]], p["base"], p["quote"], m["usd"], p.get("base_price_usd"),
+            row.update(position_pnl(flows[m["pool"]], p["base"], p["quote"], value, p.get("base_price_usd"),
                                     p.get("quote_price_usd"), series[(m["pool"], "base")],
                                     series[(m["pool"], "quote")]))
         out.append(row)
     done = [r for r in out if "pnl_usd" in r]
     held = [r for r in out if "vs_hold_usd" in r]
     tot = {"positions": len(out), "with_pnl": len(done), "value_usd": round(sum(r["usd"] for r in done), 2),
+           "unclaimed_usd": round(sum(r.get("unclaimed_usd") or 0 for r in done), 2),
            "deposited_usd": round(sum(r["deposited_usd"] for r in done), 2),
            "withdrawn_usd": round(sum(r["withdrawn_usd"] for r in done), 2),
            "pnl_usd": round(sum(r["pnl_usd"] for r in done), 2),
@@ -205,7 +210,9 @@ def wallet_pnl(address, cg=None, rpc=None):
     tot["pnl_pct"] = round(tot["pnl_usd"] / tot["deposited_usd"] * 100, 2) if tot["deposited_usd"] else None
     return {"type": "wallet_pnl", "address": address, "positions": out, "total": tot, "not_read": skipped,
             "method": "wallet token flows in each position's own transactions; USD at CoinGecko daily closes; "
-                      "value now = pool share x CoinGecko TVL, unclaimed fees not included; open positions only",
+                      "value now = pool share x CoinGecko TVL + fees not collected yet (read on chain for Orca, Raydium CLMM "
+                      "and Meteora DLMM; LP-token pools keep fees inside the pool; not read for DAMM v2); "
+                      "open positions only",
             "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "provenance": "live",
             "seconds": round(time.time() - t0, 1), "coingecko_calls": cg.calls, "rpc_calls": rpc.calls}
 

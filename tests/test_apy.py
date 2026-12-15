@@ -235,3 +235,50 @@ def test_pnl_flows_and_prices():
     # position worth far more than what the wallet put in: flows incomplete, no claim at all
     r = position_pnl([(10 * day, {TOK: -1.0, WSOL: 0.0})], TOK, WSOL, 1000.0, 2.5, 90.0, series, sol)
     assert "pnl_usd" not in r and "vs_hold_usd" not in r
+
+
+def test_unclaimed_fees_clmm_and_dlmm():
+    import struct
+    from netyield.fees import ORCA, RAY_CLMM
+    from netyield.unclaimed import clmm_unclaimed, dlmm_unclaimed, ORCA_DYNAMIC
+    put = lambda d, o, v, n=16: d.__setitem__(slice(o, o + n), v.to_bytes(n, "little"))
+    Q = 1 << 64
+    # Raydium CLMM: spacing 10, price at tick 55 inside [20, 100]; global growth 9, 2 outside below, 3 outside above
+    pool = bytearray(1544); struct.pack_into("<H", pool, 235, 10); struct.pack_into("<i", pool, 269, 55)
+    put(pool, 277, 9 * Q); put(pool, 293, 90 * Q)
+    pos = bytearray(281); struct.pack_into("<ii", pos, 73, 20, 100); put(pos, 81, 1000)
+    put(pos, 97, 1 * Q); put(pos, 113, 10 * Q); struct.pack_into("<QQ", pos, 129, 7, 70)
+    arr = bytearray(10240); struct.pack_into("<i", arr, 40, 0)
+    for tick, o0, o1 in ((20, 2, 20), (100, 3, 30)):
+        o = 44 + 168 * (tick // 10)
+        struct.pack_into("<i", arr, o, tick); put(arr, o + 20, 5); put(arr, o + 36, o0 * Q); put(arr, o + 52, o1 * Q)
+    a = (RAY_CLMM, bytes(arr))
+    # inside = 9 - 2 - 3 = 4; since the checkpoint 1 -> 3 per unit x 1000 liquidity + 7 already owed
+    assert clmm_unclaimed(RAY_CLMM, bytes(pool), bytes(pos), a, a) == (3007, 30070)
+    assert clmm_unclaimed(RAY_CLMM, bytes(pool), bytes(pos), None, a) is None  # tick array missing: no guess
+    assert clmm_unclaimed(RAY_CLMM, bytes(pool), bytes(pos), (ORCA, bytes(arr)), a) is None  # wrong owner
+    # Orca dynamic tick array: same numbers, ticks 2 and 10 of the array initialised
+    wp = bytearray(653); struct.pack_into("<H", wp, 41, 10); struct.pack_into("<i", wp, 81, 55)
+    put(wp, 165, 9 * Q); put(wp, 245, 90 * Q)
+    op = bytearray(216); put(op, 72, 1000); struct.pack_into("<ii", op, 88, 20, 100)
+    put(op, 96, 1 * Q); struct.pack_into("<Q", op, 112, 7); put(op, 120, 10 * Q); struct.pack_into("<Q", op, 136, 70)
+    body = bytearray()
+    for i in range(88):
+        if i in (2, 10):
+            tk = bytearray(113); tk[0] = 1
+            put(tk, 33, (2 if i == 2 else 3) * Q); put(tk, 49, (20 if i == 2 else 30) * Q)
+            body += tk
+        else:
+            body += b"\0"
+    dyn = ORCA_DYNAMIC + struct.pack("<i", 0) + bytes(32) + ((1 << 2) | (1 << 10)).to_bytes(16, "little") + bytes(body)
+    assert clmm_unclaimed(ORCA, bytes(wp), bytes(op), (ORCA, dyn), (ORCA, dyn)) == (3007, 30070)
+    # out of range above: growth inside stopped, only what is already owed plus the old growth
+    struct.pack_into("<i", wp, 81, 150)
+    assert clmm_unclaimed(ORCA, bytes(wp), bytes(op), (ORCA, dyn), (ORCA, dyn)) == (7 + 0 * 1000, 70 + 0)
+    # DLMM: one bin, 5 << 64 shares, fee per share grew by 3 (x) and 4 (y), 11 and 12 already pending
+    d = bytearray(8120 - 8); o = 4552 - 8
+    put(d, o, 1 * Q); put(d, o + 16, 2 * Q); struct.pack_into("<QQ", d, o + 32, 11, 12)
+    b = bytearray(144); put(b, 80, 4 * Q); put(b, 96, 6 * Q)
+    shares = [5 << 64] + [0] * 69
+    assert dlmm_unclaimed(bytes(d), 100, shares, lambda i: bytes(b) if i == 100 else None) == (11 + 15, 12 + 20)
+    assert dlmm_unclaimed(bytes(d), 100, shares, lambda i: None) is None

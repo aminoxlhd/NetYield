@@ -145,7 +145,7 @@ def dlmm_parse(d, base=40):
     return b58encode(d[o(40):o(72)]), lower, shares
 
 
-def dlmm_values(rpc, pool, pool_data, plist):
+def dlmm_values(rpc, pool, pool_data, plist, arrays_out=None):
     """Exact value of DLMM positions at today's price, in raw quote units.
 
     plist: [(key, lower_bin_id, shares[70])]. Each bin's tokens are split by share / bin liquidity_supply
@@ -161,6 +161,8 @@ def dlmm_values(rpc, pool, pool_data, plist):
                 need.add((lower + i) // 70)
     pda = {idx: find_pda([b"bin_array", b58decode32(pool), struct.pack("<q", idx)], DLMM) for idx in need}
     arrays = rpc.accounts(list(pda.values())) if pda else {}
+    if arrays_out is not None:  # bin array index -> account data, for callers that also need the bins' fee growth
+        arrays_out.update({idx: arrays[k][1] for idx, k in pda.items() if k in arrays})
     out = {}
     for key, lower, shares in plist:
         v = 0.0

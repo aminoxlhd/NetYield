@@ -14,6 +14,7 @@ from .cg import CoinGecko
 from .fees import ORCA, RAY_CLMM, RAY_AMM_V4, RAY_CPMM, DLMM, PUMPSWAP, DAMM_V2, b58encode, pool_fees
 from .lps import Rpc, positions, clmm_value, u128, SYSTEM, dlmm_parse, dlmm_values
 from .scan import pool_row, apply_fee, add_history, add_risk
+from .unclaimed import clmm_unclaimed, dlmm_unclaimed, array_start, tick_array_seed, ORCA_TICKS, RAY_TICKS
 
 DEX_PROGRAMS = {ORCA, RAY_CLMM, RAY_AMM_V4, RAY_CPMM, DLMM, PUMPSWAP, DAMM_V2}
 TOKEN = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
@@ -178,15 +179,16 @@ def lookup_wallet(address, cg, rpc, analyse=True):
             d = accs[pda][1]
             acct_of.setdefault(b58encode(d[41:73] if prog == RAY_CLMM else d[8:40]), []).append(pda)
             if prog == ORCA:
-                nft_pos.append((b58encode(d[8:40]), prog, u128(d, 72), *struct.unpack_from("<ii", d, 88)))
+                nft_pos.append((b58encode(d[8:40]), prog, u128(d, 72), *struct.unpack_from("<ii", d, 88), d))
             elif prog == RAY_CLMM:
-                nft_pos.append((b58encode(d[41:73]), prog, u128(d, 81), *struct.unpack_from("<ii", d, 73)))
+                nft_pos.append((b58encode(d[41:73]), prog, u128(d, 81), *struct.unpack_from("<ii", d, 73), d))
             else:
-                nft_pos.append((b58encode(d[8:40]), prog, u128(d, 152) + u128(d, 168) + u128(d, 184), None, None))
+                nft_pos.append((b58encode(d[8:40]), prog, u128(d, 152) + u128(d, 168) + u128(d, 184), None, None, d))
     # 2) DLMM positions are owned by the wallet directly
     dlmm = rpc.gpa(DLMM, 40, address, {"offset": 8, "length": 400_000},
                    [{"memcmp": {"offset": 0, "bytes": DLMM_POSITION_V2}}])
     dlmm_pos = [(b58encode(d[0:32]), pk, *dlmm_parse(d, base=8)[1:]) for pk, d in dlmm if len(d) >= 7920 - 8]
+    dlmm_raw = dict(dlmm)
     for pool, pk, *_ in dlmm_pos:
         acct_of.setdefault(pool, []).append(pk)
     # 3) LP tokens: the LP mint's authority tells the DEX
@@ -224,7 +226,19 @@ def lookup_wallet(address, cg, rpc, analyse=True):
     pool_addrs = sorted({x[0] for x in nft_pos} | {x[0] for x in dlmm_pos} | set(lp_pools))
     paccs = rpc.accounts(pool_addrs) if pool_addrs else {}
     rows = []
-    for pool, prog, liq, tl, tu in nft_pos:
+    # tick arrays of the range boundaries, for the fees not collected yet (one batched read)
+    tick_pda = {}
+    for pool, prog, liq, tl, tu, _ in nft_pos:
+        if liq and pool in paccs and prog in (ORCA, RAY_CLMM):
+            spacing = struct.unpack_from("<H", paccs[pool][1], 41 if prog == ORCA else 235)[0]
+            for tk in (tl, tu):
+                start = array_start(tk, spacing, ORCA_TICKS if prog == ORCA else RAY_TICKS) if spacing else 0
+                tick_pda[(pool, tk)] = find_pda([b"tick_array", b58decode(pool), tick_array_seed(prog, start)], prog)
+    try:
+        tick_accs = rpc.accounts(list(set(tick_pda.values()))) if tick_pda else {}
+    except Exception:
+        tick_accs = {}
+    for pool, prog, liq, tl, tu, pos_d in nft_pos:
         if not liq or pool not in paccs:
             continue
         pd = paccs[pool][1]
@@ -242,7 +256,14 @@ def lookup_wallet(address, cg, rpc, analyse=True):
             total = ra * s * s + rb
         except KeyError:
             total = 0
-        rows.append({"pool": pool, "share": v / total if total else None, "in_range": inr})
+        fee = None
+        try:
+            fee = clmm_unclaimed(prog, pd, pos_d, tick_accs.get(tick_pda.get((pool, tl))),
+                                 tick_accs.get(tick_pda.get((pool, tu))))
+        except (struct.error, IndexError):
+            pass
+        rows.append({"pool": pool, "share": v / total if total else None, "in_range": inr,
+                     "fee_share": (fee[0] * s * s + fee[1]) / total if fee and total else None})
     # DLMM: exact position value from the bins, pool value from its reserves (LbPair reserve_x @152, reserve_y @184),
     # both at the active bin price
     dpools = [p for p in {x[0] for x in dlmm_pos} if p in paccs]
@@ -251,7 +272,8 @@ def lookup_wallet(address, cg, rpc, analyse=True):
     for pool in dpools:
         d = paccs[pool][1]
         mine_list = [(pk, lower, shares) for p, pk, lower, shares in dlmm_pos if p == pool]
-        mine = sum(dlmm_values(rpc, pool, d, mine_list).values())
+        bins = {}
+        mine = sum(dlmm_values(rpc, pool, d, mine_list, bins).values())
         price = (1 + struct.unpack_from("<H", d, 80)[0] / 1e4) ** struct.unpack_from("<i", d, 76)[0]
         active = struct.unpack_from("<i", d, 76)[0]
         inr = any(lower <= active <= lower + max((i for i, sh in enumerate(shares) if sh), default=0)
@@ -261,16 +283,38 @@ def lookup_wallet(address, cg, rpc, analyse=True):
             total = ax * price + ay
         except KeyError:
             total = 0
+        fee = 0.0
+
+        def bin_of(b):
+            arr = bins.get(b // 70)
+            o = 56 + 144 * (b - (b // 70) * 70)
+            return arr[o:o + 144] if arr and len(arr) >= o + 144 else None
+        for pk, lower, shares in mine_list:
+            try:
+                f = dlmm_unclaimed(dlmm_raw[pk], lower, shares, bin_of)
+            except (struct.error, IndexError, KeyError):
+                f = None
+            if f is None:
+                fee = None
+                break
+            fee += f[0] * price + f[1]
         if mine:
-            rows.append({"pool": pool, "share": min(mine / total, 1.0) if total else None, "in_range": inr})
+            rows.append({"pool": pool, "share": min(mine / total, 1.0) if total else None, "in_range": inr,
+                         "fee_share": fee / total if fee is not None and total else None})
     for pool, (t, supply) in lp_pools.items():
         acct_of.setdefault(pool, []).append(t["pubkey"])
-        rows.append({"pool": pool, "share": t["amount"] / supply if supply else None, "in_range": True})
+        # LP-token pools add the fees to the pool itself: nothing is left to collect
+        rows.append({"pool": pool, "share": t["amount"] / supply if supply else None, "in_range": True,
+                     "fee_share": 0.0})
     # merge by pool, add CoinGecko pool data, analysis and value
     merged = {}
     for r in rows:
         m = merged.setdefault(r["pool"], {"pool": r["pool"], "share": 0.0, "in_range": False, "positions": 0})
         m["share"] += r["share"] or 0
+        if r.get("fee_share") is not None:
+            m["fee_share"] = m.get("fee_share", 0.0) + r["fee_share"]
+        elif "fee_share" in r:
+            m["fee_unread"] = True
         m["in_range"] = m["in_range"] or bool(r["in_range"])
         m["positions"] += 1
     t_chain = time.time() - t0
@@ -282,6 +326,10 @@ def lookup_wallet(address, cg, rpc, analyse=True):
         p = cgp.get(pool)
         m["usd"] = round(m["share"] * (p["tvl_usd"] or 0), 2) if p else None
         m["share"] = round(m["share"], 6)
+        # fees earned and not collected yet; None when any of the pool's positions could not be read
+        fs, unread = m.pop("fee_share", None), m.pop("fee_unread", False)
+        m["fees_usd"] = round(fs * (p["tvl_usd"] or 0), 2) if p and fs is not None and not unread and 0 <= fs < 1 \
+            else None
         m["pool_info"] = p
         m["accounts"] = acct_of.get(pool, [])
         out.append(m)
