@@ -453,3 +453,106 @@ def test_scan_runs_end_to_end(monkeypatch):
     pools = scan.scan(pages=1, cg=CoinGecko(key="x", min_interval=0), rpc=object())["pools"]
     assert [p["address"] for p in pools] == ["real"]
     assert abs(pools[0]["net_apy_pct"] - pools[0]["fee_apy_7d_pct"] * 0.1) < 1e-9 and pools[0]["risk"] == "LOW"
+
+
+def test_damm_v2_with_price_limits_has_no_comparison():
+    from netyield.depth import full_range_factors
+    from netyield.fees import DAMM_V2
+
+    def pool(lo, hi, now):
+        d = bytearray(1112)
+        for o, v in ((424, lo), (440, hi), (456, now)):
+            d[o:o + 16] = v.to_bytes(16, "little")
+        return DAMM_V2, bytes(d)
+
+    now = 2 ** 60
+    accounts = {"open": pool(4295048016, 79226673521066979257578248091, now), "compounding": pool(0, 2 ** 128 - 1, now),
+                "floor": pool(now // 4, 79226673521066979257578248091, now), "ceiling": pool(4295048016, now * 3, now)}
+
+    class R:
+        def accounts(self, a):
+            return {}
+    assert full_range_factors(list(accounts), R(), accounts) == {"open": 1.0, "compounding": 1.0}
+
+
+def _lp_tx(t, names, flows, accounts, lp=None):
+    """A Meteora DLMM transaction with one instruction per name; flows and lp: {mint: change of the wallet W}."""
+    from netyield.fees import DLMM
+    rows = {**flows, **(lp or {})}
+
+    def side(sign):
+        return [{"mint": m, "owner": "W", "uiTokenAmount": {"amount": str(int((10 ** 6 + max(sign * a, 0)) * 10 ** 6)), "decimals": 6}}
+                for m, a in rows.items()]
+    return {"blockTime": t, "transaction": {"message": {"accountKeys": ["W"], "instructions": [
+                {"programId": DLMM, "accounts": acc, "data": "1"} for acc in accounts]}},
+            "meta": {"err": None, "fee": 0, "preBalances": [0], "postBalances": [0], "preTokenBalances": side(-1),
+                     "postTokenBalances": side(1), "innerInstructions": [], "logMessages": [
+                         line for n in names for line in (f"Program {DLMM} invoke [1]", f"Program log: Instruction: {n}",
+                                                          f"Program {DLMM} success")]}}
+
+
+def _fake_chain(monkeypatch, txs, positions=(), prices=None):
+    """pnl.py on canned transactions: {signature: (tx, accounts whose history has it)}."""
+    from netyield import pnl
+    from netyield.fees import DLMM
+
+    def raw(url, method, params):
+        if method == "getSignaturesForAddress":
+            return [{"signature": s, "err": None, "blockTime": tx["blockTime"]} for s, (tx, of) in txs.items()
+                    if params[0] == "W" or params[0] in of]
+        if method == "getTransaction":
+            return txs[params[0]][0]
+        return {"value": [{"owner": DLMM, "space": 904} if a.startswith("POOL") else None for a in params[0]]}
+
+    def info(p):
+        return {"address": p, "name": p, "dex": "meteora", "base": "T", "quote": "U", "base_price_usd": 1.0, "quote_price_usd": 1.0}
+    monkeypatch.setattr(pnl, "_raw", raw)
+    monkeypatch.setattr(pnl, "daily_prices", prices or (lambda cg, pool, token: [(i * 86400, 1.0) for i in range(100)]))
+    monkeypatch.setattr(pnl, "cg_pools", lambda cg, ps: {p: info(p) for p in ps})
+    monkeypatch.setattr(pnl, "lookup_wallet", lambda *a, **k: {"positions": [
+        {"pool": p, "pool_info": info(p), "accounts": ["acc" + p], "usd": usd, "share": 0.1, "in_range": True, "positions": 1,
+         "lp_mint": lp} for p, usd, lp in positions]})
+    return pnl
+
+
+class _Net:
+    calls, url = 0, "http://test"
+
+
+def test_open_pnl_makes_no_claim_on_flows_of_several_pools_or_lost_tokens(monkeypatch):
+    day = 86400
+
+    def total(positions, txs):
+        return _fake_chain(monkeypatch, txs, positions).wallet_pnl("W", _Net(), _Net())["total"]
+    add = _lp_tx(10 * day, ["AddLiquidity"], {"U": -1000}, [["POOL_A"]])
+    good = total([("POOL_A", 1100, None)], {"a": (add, ["accPOOL_A"])})
+    assert good["pnl_usd"] == 100 and good["with_pnl"] == 1
+    claim = _lp_tx(20 * day, ["ClaimFee", "ClaimFee"], {"U": 300}, [["POOL_A"], ["POOL_B"]])
+    both = total([("POOL_A", 1000, None), ("POOL_B", 1000, None)],
+                 {"a": (add, ["accPOOL_A"]), "b": (add, ["accPOOL_B"]), "c": (claim, ["accPOOL_A", "accPOOL_B"])})
+    assert both["with_pnl"] == 0  # the 300 would count once per pool
+    zap = _lp_tx(20 * day, ["RemoveLiquidity"], {"U": 0}, [["POOL_A"]])
+    assert total([("POOL_A", 400, None)], {"a": (add, ["accPOOL_A"]), "z": (zap, ["accPOOL_A"])})["with_pnl"] == 0
+    stake = _lp_tx(20 * day, [], {"U": -0.002}, [], lp={"LP": -900})  # the transfer also pays some rent
+    assert total([("POOL_A", 100, "LP")], {"a": (add, ["accPOOL_A"]), "s": (stake, ["accPOOL_A"])})["with_pnl"] == 0
+    move = _lp_tx(20 * day, ["RemoveLiquidity", "AddLiquidity"], {"U": -5}, [["POOL_A"], ["POOL_A"]])
+    assert total([("POOL_A", 1005, None)], {"a": (add, ["accPOOL_A"]), "m": (move, ["accPOOL_A"])})["pnl_usd"] == 0
+
+
+def test_closed_pnl_has_no_total_when_a_pool_has_no_pnl(monkeypatch):
+    day = 86400
+    txs = {"a1": (_lp_tx(10 * day, ["AddLiquidity"], {"U": -1000}, [["POOL_A"]]), []),
+           "a2": (_lp_tx(12 * day, ["RemoveLiquidity"], {"U": 1010}, [["POOL_A"]]), [])}
+
+    def closed(prices=None):
+        return _fake_chain(monkeypatch, txs, (), prices).wallet_closed("W", _Net(), _Net())
+    r = closed()
+    assert r["total"]["pnl_usd"] == 10 and r["complete"]
+    txs["b1"] = (_lp_tx(10 * day, ["AddLiquidity"], {"U": -5000}, [["POOL_B"]]), [])
+    txs["b2"] = (_lp_tx(40 * day, ["RemoveLiquidity"], {"T": 9, "U": 40}, [["POOL_B"]]), [])
+
+    def dead_token(cg, pool, token):
+        return [(i * day, 1.0) for i in range(20 if (pool, token) == ("POOL_B", "base") else 100)]
+    r = closed(dead_token)
+    assert r["total"]["pnl_usd"] is None and not r["complete"] and "1 pools have no PnL" in r["missing"]
+    assert [p.get("pnl_usd") for p in r["positions"] if p["pool"] == "POOL_A"] == [10]

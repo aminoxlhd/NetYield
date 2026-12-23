@@ -151,7 +151,7 @@ def pool_extras(address, usd=1000.0, range_pct=10.0, cg=None, rpc=None):
            "full_range_fee_factor": factor}
     try:
         if factor is None:
-            out["history_error"] = "no full-range figure for this pool type: its fees go to narrow positions"
+            out["history_error"] = "no full-range figure for this pool: its liquidity is concentrated or has price limits"
         else:
             out["history"] = history30(cg, address, lp_fee * factor, p["tvl_usd"])
     except Exception:

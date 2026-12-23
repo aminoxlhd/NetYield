@@ -1,15 +1,17 @@
 # NetYield demo video script (≤ 3 min)
 
+Written for the page of 15 December 2026. Since then the "Net APY" column is called "Fees − IL, vs holding" and a "Deposit, 7 days" column was added; the video still shows the old names.
+
 Record https://netyield-psi.vercel.app in a 1440×900 browser window. Voice lines are in quotes; if you prefer no voice, put the same lines as captions. Total: about 2 min 50 s.
 
 **0:00–0:25 The problem, one real pool** — main page, point at the card at the top.
-"Every LP dashboard shows fee APR. This SOL/USDT pool on Raydium showed 16.6% fee APY in the week to 8 December. But SOL fell 17% that week. After impermanent loss, an LP ended 0.13% behind someone who simply held the two tokens. NetYield shows what LPs really get: fees minus impermanent loss."
+"Every LP dashboard shows fee APR. This SOL/USDT pool on Raydium showed 16.6% fee APY in the week to 8 December. But SOL fell 17% that week. After impermanent loss, an LP ended 0.13% behind someone who simply held the two tokens. NetYield compares every pool with simply holding: fees minus impermanent loss."
 
 **0:25–0:55 The whole market** — click Meteora, then Orca, then Pump.fun. Sort by Net APY. Untick "Hide high risk", point at a HIGH badge.
 "It scans about three thousand Solana pools on PumpSwap, Meteora, Orca and Raydium, every six hours. Volume, TVL and price history come from the CoinGecko API. The fee tier is read from each pool's own account on Solana, because CoinGecko doesn't have it for most Solana pools. Risk flags hide tokens with a live mint authority or concentrated holders."
 
 **0:55–1:35 One pool, everything** — open https://netyield-psi.vercel.app/pool/Czfq3xZZDmsdGdUyrNLtRhGc47cXcZtLG4crryfu44zE and scroll slowly.
-"Every pool has its own page. SOL/USDC on Orca: net APY, the fee from the chain, and the same pair on every other DEX, so you see the best place to LP it. This chart is the last 30 days: fees in green, impermanent loss in red, net in purple."
+"Every pool has its own page. SOL/USDC on Orca: net APY, the fee from the chain, and the same pair on every other DEX, so you can compare their last 7 days. This chart is the last 30 days: fees in green, impermanent loss in red, net in purple."
 Set the range to ±5% and press Simulate.
 "And the range simulator replays the last 7 days hour by hour with the pool's real liquidity: time in range, fees, impermanent loss and net against holding, next to a full-range position." (Read the two net numbers on screen out loud; they change every day.)
 

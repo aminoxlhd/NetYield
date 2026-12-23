@@ -110,7 +110,7 @@ def add_history(cg, p, days=7):
 
 
 def full_range_fee_apy(p):
-    """Fee APY a full-range deposit got. In a concentrated pool that is the pool average x full_range_fee_factor
+    """Fee APY a full-range deposit got. In a pool that can be concentrated that is the pool average x full_range_fee_factor
     (netyield/depth.py); None where the factor is not known: narrow fees with a full-range IL are nobody's result."""
     if p["fee_apy_7d_pct"] is None or average_is_full_range(p):
         return p["fee_apy_7d_pct"]

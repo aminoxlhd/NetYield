@@ -18,11 +18,11 @@ A fee APY says nothing about the two things that decide an LP's week: the price 
 
 ## What it does
 
-- **Pool table** for ~2,800 to 3,200 Solana pools (it changes with each scan) (TVL ≥ $10k, 24h volume ≥ $1k): fee APY (24h and 7d), IL over 7 days, fees minus IL compared with holding, and what a deposit became over the last 7 days.
+- **Pool table** for about 2,600 to 3,200 Solana pools (it changes with each scan) (TVL ≥ $10k, 24h volume ≥ $1k): fee APY (24h and 7d), IL over 7 days, fees minus IL compared with holding, and what a deposit became over the last 7 days.
 - **DEX buttons**: All, Pump.fun (PumpSwap), Meteora (DLMM, DAMM v2), Orca, Raydium (CLMM, CPMM, AMM v4); the KPIs follow the button.
-- **New pools tab**: pools younger than a week get net since launch and per day instead of a misleading annualised figure.
+- **New pools tab**: pools younger than a week show the comparison with holding since launch and per day, with no annualised and no deposit figure.
 - **Risk flags** (LOW / MED / HIGH, with the reasons): live mint or freeze authority, honeypot flag, top-10 holder concentration, developer holding, fewer than 100 holders, unknown authorities or holder count, low GT score, thin pool, pool age, price up 100x or more within 7 days. A pool without token data is UNKNOWN. "Hide high and unknown risk" is on by default.
-- **Same pair, every DEX**: a tab that lists every pair traded on 2+ pools (e.g. SOL/USDC trades on 20+ pools across Meteora, Orca, Raydium and PumpSwap) with the best place to LP it, net of IL, and the gap to the worst. The pool detail shows the same comparison.
+- **Same pair, every DEX**: a tab that lists every pair traded on 2+ pools (e.g. SOL/USDC trades on 20+ pools across Meteora, Orca, Raydium and PumpSwap) ranked by fees minus IL of a full-range deposit over the last 7 days, and the gap between first and last. The pool detail shows the same comparison.
 - **Last 30 days chart** (live): fees earned, impermanent loss and net vs holding for a full-range LP who joined 30 days ago, from CoinGecko daily OHLCV (not for Meteora DLMM).
 - **Range simulator** (live, Orca and Raydium CLMM): pick an amount and a range (±1% to ±50%); NetYield replays the last 7 days hour by hour and shows time in range, fees, IL and net vs holding, next to a full-range position.
 - **A page for every pool** (`/pool/<address>`): headline numbers, fee tier and its source, risk reasons, the same pair on other DEXes, the 30-day chart, the range simulator and who provides the liquidity. Works for any pool, also ones outside the scan (read live).
@@ -42,10 +42,10 @@ A fee APY says nothing about the two things that decide an LP's week: the price 
 
 | | |
 |---|---|
-| ![Net APY table with the SOL/USDT example card](docs/screenshots/1-net-apy-table.png) | ![Pool page](docs/screenshots/2-pool-page.png) |
-| Pool table and DEX buttons (all screenshots: 14 Dec 2026, before the "vs holding" columns) | Pool page: fee tier from chain, same pair on other DEXes |
+| ![Pool table with the example card](docs/screenshots/1-net-apy-table.png) | ![Pool page](docs/screenshots/2-pool-page.png) |
+| Pool table and DEX buttons (all screenshots: 23 Dec 2026) | Pool page: fee tier from chain, same pair on other DEXes |
 | ![Wallet page](docs/screenshots/3-wallet-page.png) | ![Same pair on every DEX](docs/screenshots/4-same-pair-every-dex.png) |
-| Wallet page: every LP position read live, in range or not | Same pair, every DEX: best place to LP each pair, net of IL |
+| Wallet page: PnL of the open positions and every LP position, read live | Same pair, every DEX: each pair ranked by the last 7 days compared with holding |
 | ![30-day chart and range simulator](docs/screenshots/5-30-days-and-range-simulator.png) | ![Top LP wallets](docs/screenshots/6-top-lp-wallets.png) |
 | Live 30-day chart and the ±5% range simulator on Orca SOL/USDC | Top LP wallets |
 
@@ -123,10 +123,10 @@ Live lookup locally: `python -c "from netyield.lookup import lookup; import json
 ## Limits (honest list)
 
 - The comparison with holding is **not a profit**: when the token falls, holding loses too. It uses the **last 7 days**; it is a measurement of the past week, not a forecast.
-- Concentrated-liquidity pools: the fee APY shown is the pool average, which narrow positions earn. For the comparison with holding, Orca and Raydium CLMM fees are scaled to what a full-range deposit gets (its liquidity ÷ the pool's active liquidity today, `netyield/depth.py`), to match the full-range IL formula `2√r/(1+r) − 1`. Meteora DLMM gets no such figure. A narrow in-range position has more IL and more fees: use the range simulator.
+- Concentrated-liquidity pools: the fee APY shown is the pool average, which narrow positions earn. For the comparison with holding, Orca and Raydium CLMM fees are scaled to what a full-range deposit gets (its liquidity ÷ the pool's active liquidity today, `netyield/depth.py`), to match the full-range IL formula `2√r/(1+r) − 1`. Meteora DLMM, and DAMM v2 pools with their own price limits, get no such figure. A narrow in-range position has more IL and more fees: use the range simulator.
 - Meteora DLMM fees use the base fee as a floor when the variable fee is not active at scan time.
 - The table is a snapshot from the last scan (time shown on the page); pool pages, wallet pages and live lookup read the chain in real time.
-- Wallet PnL reads up to 12 open positions per wallet (100 transactions each) and the wallet's latest 200 transactions for closed ones; a busy wallet gets a partial answer that says which positions were not read; uncollected fees are not read for Meteora DAMM v2; value now is the share of the pool × CoinGecko TVL plus uncollected fees; USD PnL needs the deposit to be inside CoinGecko's daily history (about 6 months), older positions show the comparison with holding only; SOL rent of position accounts counts as a small deposit.
+- Wallet PnL reads up to 12 open positions per wallet (100 transactions each) and the wallet's latest 200 transactions for closed ones; a busy wallet gets a partial answer that says which positions were not read, and a wallet with 200 or more transactions gets no total for closed positions; uncollected fees are not read for Meteora DAMM v2; value now is the share of the pool × CoinGecko TVL plus uncollected fees; USD PnL needs the deposit to be inside CoinGecko's daily history (about 6 months), older positions show the comparison with holding only; SOL rent of position accounts counts as a small deposit.
 - Pools without trades at the start of the 7 days get no 7-day figures at all (21 of 2,631 pools in the scan of 23 Dec 2026).
 - Range simulator: the pool's active liquidity is today's value, held constant over the 7 days; only Orca and Raydium CLMM pools for now (Meteora DLMM bins next).
 - 30-day chart: daily fee APY uses today's TVL (CoinGecko OHLCV has no TVL history).

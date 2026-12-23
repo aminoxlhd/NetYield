@@ -14,6 +14,7 @@ two tokens. Those flows give
 Read-only. Used by the Vercel function api/pnl.py and by `python -m netyield.pnl <wallet>`.
 """
 import bisect, json, os, re, sys, time, urllib.request
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
 from .cg import live_client, NotFound
@@ -186,6 +187,7 @@ def wallet_pnl(address, cg=None, rpc=None):
     rpc.calls += len(jobs) + len(todo)
     flows = {m["pool"]: [] for m in pos}
     unread, moved = set(), set()
+    pools_of = Counter(s for by_sig in sigs.values() for s in by_sig)  # one transaction can serve several pools
     lp_mint = {m["pool"]: m.get("lp_mint") for m in pos}
     for (pool, sig), tx in zip(todo, txs):
         if tx is None:
@@ -194,10 +196,16 @@ def wallet_pnl(address, cg=None, rpc=None):
             continue
         info = next(m["pool_info"] for m in pos if m["pool"] == pool)
         f = tx_flow(tx, address, [info["base"], info["quote"]])
-        if f and any(abs(v) > 0 for v in f.values()):
+        if f is None:
+            continue
+        removal, deposit = removes_and_adds(tx)
+        lp_left = lp_mint[pool] and tx_flow(tx, address, [lp_mint[pool]])[lp_mint[pool]] < 0
+        if pools_of[sig] > 1 or (lp_left and not removal) or (removal and not deposit and not any(v > 0 for v in f.values())):
+            # the wallet's token changes are not the flows of this pool alone: one transaction for several pools,
+            # LP tokens staked or sent away, or a removal swapped to a third token
+            moved.add(pool)
+        elif any(abs(v) > 0 for v in f.values()):
             flows[pool].append((tx.get("blockTime") or 0, f))
-        elif f is not None and lp_mint[pool] and tx_flow(tx, address, [lp_mint[pool]])[lp_mint[pool]] < 0:
-            moved.add(pool)  # LP tokens left without a withdrawal (staked, sent away): the rest is not the whole position
     out = []
     for m in pos:
         p = m["pool_info"]
@@ -206,12 +214,13 @@ def wallet_pnl(address, cg=None, rpc=None):
         row = {"pool": m["pool"], "name": p["name"], "dex": p["dex"], "usd": value, "liquidity_usd": m["usd"],
                "unclaimed_usd": m.get("fees_usd"), "share": m["share"],
                "in_range": m["in_range"], "positions": m["positions"]}
-        if m["pool"] in partial or not flows[m["pool"]]:
+        if m["pool"] in moved and m["pool"] not in partial:
+            row["note"] = ("a transaction staked or sent the LP tokens, swapped the removed tokens, or served several pools: "
+                           "the flows of this pool are not known, no PnL")
+        elif m["pool"] in partial or not flows[m["pool"]]:
             row["note"] = ("no deposit found" if m["pool"] not in partial else
                            "transactions could not be read in time (busy RPC): try again" if m["pool"] in unread
                            else "more transactions than one request can read: no PnL")
-        elif m["pool"] in moved:
-            row["note"] = "LP tokens were staked or sent away: the position left here is not the whole one, no PnL"
         elif series[(m["pool"], "base")] is None or series[(m["pool"], "quote")] is None:
             row["note"] = "prices could not be read right now: try again"
             unread.add(m["pool"])
@@ -287,6 +296,13 @@ def lp_instructions(tx):
     return out
 
 
+def removes_and_adds(tx):
+    """(a liquidity removal ran, a deposit ran) in this transaction, from its instruction names."""
+    names = [n for n, _ in lp_instructions(tx) or []]
+    return (any(re.search(r"remove|decrease|withdraw", n, re.I) for n in names),
+            any(re.search(r"add|increase|deposit", n, re.I) for n in names))
+
+
 def closed_pnl(flows, base, quote, pb_now, pq_now, series_b, series_q):
     """PnL of a pool the wallet has left: withdrawn - deposited, and the result against having kept the tokens."""
     r = position_pnl(flows, base, quote, None, pb_now, pq_now, series_b, series_q)
@@ -346,13 +362,14 @@ def wallet_closed(address, cg=None, rpc=None):
             for k, v in zip(chunk, res["value"] if res else []):
                 if v and v["owner"] in POOL_SPACE and POOL_SPACE[v["owner"]][0] <= v.get("space", 0) <= POOL_SPACE[v["owner"]][1]:
                     space[k] = v["owner"]
-        by_pool = {}
+        by_pool, tainted = {}, set()  # tainted: a flow of this pool is known to be missing
         for tx, ixs in lp:
             pools = {a for _, accs in ixs for a in accs if a in space}
             if len(pools) == 1:
                 if not pools <= open_pools:
                     by_pool.setdefault(pools.pop(), []).append(tx)
             elif pools or any(re.search(r"liquidity|^deposit|^withdraw", name, re.I) for name, _ in ixs):
+                tainted |= pools
                 unassigned += 1  # two pools in one transaction, or a pool account that could not be recognised
         recent = sorted(by_pool, key=lambda p: -max(t.get("blockTime") or 0 for t in by_pool[p]))
         over = len(recent[MAX_CLOSED:])
@@ -371,6 +388,9 @@ def wallet_closed(address, cg=None, rpc=None):
             f = tx_flow(tx, address, [p["base"], p["quote"]])
             if f and any(abs(v) > 0 for v in f.values()):
                 flows.append((tx.get("blockTime") or 0, f))
+            if f and not any(v > 0 for v in f.values()) and removes_and_adds(tx) == (True, False):
+                unassigned += 1  # the removed tokens were swapped to a third one
+                tainted.add(pool)
         if not flows:
             continue
         if series[(pool, "base")] is None or series[(pool, "quote")] is None:
@@ -381,7 +401,13 @@ def wallet_closed(address, cg=None, rpc=None):
         out.append({"pool": pool, "name": p["name"], "dex": p["dex"],
                     **closed_pnl(flows, p["base"], p["quote"], p.get("base_price_usd"), p.get("quote_price_usd"),
                                  series[(pool, "base")], series[(pool, "quote")])})
+    for r in out:
+        if (unread or r["pool"] in tainted) and "pnl_usd" in r:  # the missing transaction may be this pool's
+            for k in ("deposited_usd", "withdrawn_usd", "pnl_usd", "pnl_pct", "vs_hold_usd"):
+                r.pop(k, None)
+            r["note"] = "a transaction could not be read or booked to one pool: no PnL"
     done = [r for r in out if "pnl_usd" in r]
+    no_pnl = len(out) - len(done)
     tot = {"positions": len(out), "with_pnl": len(done),
            "deposited_usd": round(sum(r["deposited_usd"] for r in done), 2),
            "withdrawn_usd": round(sum(r["withdrawn_usd"] for r in done), 2),
@@ -389,15 +415,16 @@ def wallet_closed(address, cg=None, rpc=None):
            "vs_hold_usd": round(sum(r.get("vs_hold_usd") or 0 for r in done), 2)}
     tot["pnl_pct"] = round(tot["pnl_usd"] / tot["deposited_usd"] * 100, 2) if tot["deposited_usd"] else None
     missing = [text for n, text in (
-        (unread, f"{unread} reads failed"), (unassigned, f"{unassigned} transactions touch more than one pool"),
-        (over, f"{over} more pools are not shown")) if n]
+        (unread, f"{unread} reads failed"), (unassigned, f"{unassigned} transactions could not be booked to one pool"),
+        (over, f"{over} more pools are not shown"), (no_pnl, f"{no_pnl} pools have no PnL"),
+        (len(listed) >= HISTORY_TXS, f"deposits older than the last {HISTORY_TXS} transactions are not seen")) if n]
     if missing:  # a sum with a hole in it is not a result
         for k in ("deposited_usd", "withdrawn_usd", "pnl_usd", "pnl_pct", "vs_hold_usd"):
             tot[k] = None
     read = sum(1 for t in txs if t)
     return {"type": "wallet_closed", "address": address, "positions": out, "total": tot,
             "transactions_read": read, "oldest": min((t.get("blockTime") or 0 for t in txs if t), default=None),
-            "complete": not missing and len(listed) < HISTORY_TXS, "missing": missing, "partial": unread > 0,
+            "complete": not missing, "missing": missing, "partial": unread > 0,
             "method": "liquidity instructions (not swaps) in the wallet's latest transactions, grouped by pool; "
                       "USD at CoinGecko daily closes; pools the wallet still has a position in are left out",
             "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "provenance": "live",
