@@ -5,14 +5,16 @@ Usage: python -m netyield.scan --pages 10 --out data/scan.json
 import argparse, datetime as dt, itertools, json, os, time
 from concurrent.futures import ThreadPoolExecutor
 from .cg import CoinGecko
+from .depth import CONCENTRATED_DEXES, average_is_full_range, full_range_factors
 from .fees import pool_fees
 from .apy import fee_apy, il_apy, net_apy
-from .history import pool_history, young_pool_history
+from .history import pool_history, young_pool_history, unix
+from .lps import Rpc
 from .risk import assess
 
 
 MIN_APY_DAYS = 6.5
-WINDOW_TOLERANCE_DAYS = 0.5  # daily candles: the window must be days +/- half a day
+MAX_WINDOW_EXTRA_DAYS = 1.01  # the window starts at the open of day -7, so it is 7 to 8 days long
 
 # venues where outsiders cannot add liquidity, so there is no LP APY to show
 # The four DEX families the page has buttons for, by CoinGecko dex id. Every pool of these
@@ -77,14 +79,15 @@ def apply_fee(p, fees):
 
 def add_history(cg, p, days=7):
     """7-day (or since-launch) fees, IL and net for one pool with a known fee; updates p."""
+    created = unix(p.get("pool_created_at"))
     try:
-        h = pool_history(cg, p["address"], days)
+        h = pool_history(cg, p["address"], days, created)
         p["window"] = f"{days}d"
         if h["price_ratio"] is None or not h["days_used"]:
-            h = young_pool_history(cg, p["address"])
+            h = young_pool_history(cg, p["address"], created=created)
             p["window"] = "since launch (<1d, hourly)"
     except Exception as e:  # one bad pool must not stop the scan
-        p["history_error"] = str(e)[:120]
+        p["history_error"] = type(e).__name__
         return
     lp_fee = p["swap_fee"] * p["lp_share"]
     p["vol_avg_7d_usd"] = h["vol_avg_usd"]
@@ -94,23 +97,32 @@ def add_history(cg, p, days=7):
     span = h.get("il_span_days")
     p["window_days"] = round(span, 3) if span else None
     p["il_apy_pct"] = il_apy(h["il_fraction"], span)
-    # What an LP who joined at the start of the window got: fees for the window plus IL.
-    if p["fee_apy_7d_pct"] is not None and h["il_fraction"] is not None and span:
-        fee_window = p["fee_apy_7d_pct"] / 365 * span
+    # What a full-range LP who joined at the start of the window got against holding: its fees plus its IL.
+    fee_fr = full_range_fee_apy(p)
+    if fee_fr is not None and h["il_fraction"] is not None and span:
+        fee_window = fee_fr / 365 * span
         p["net_window_pct"] = fee_window + h["il_fraction"] * 100
         p["net_per_day_pct"] = p["net_window_pct"] / span
     # Annualising a few hours or days of a new pool gives silly numbers, so the APY needs ~a week.
     p["young"] = not span or span < MIN_APY_DAYS
-    p["net_apy_pct"] = None if p["young"] else net_apy(p["fee_apy_7d_pct"], p["il_apy_pct"])
+    p["net_apy_pct"] = None if p["young"] else net_apy(fee_fr, p["il_apy_pct"])
     check_window(p, days)
+
+
+def full_range_fee_apy(p):
+    """Fee APY a full-range deposit got. In a concentrated pool that is the pool average x full_range_fee_factor
+    (netyield/depth.py); None where the factor is not known: narrow fees with a full-range IL are nobody's result."""
+    if p["fee_apy_7d_pct"] is None or average_is_full_range(p):
+        return p["fee_apy_7d_pct"]
+    k = p.get("full_range_fee_factor")
+    return None if k is None else p["fee_apy_7d_pct"] * k
 
 
 def check_window(p, days=7, now=None):
     """Drop 7-day numbers whose candles do not cover the last `days` days.
 
-    CoinGecko skips days without trades, so the 8 latest daily candles can span months (one pool: 190 days).
-    Its price ratio then mixes windows with the 7-day fees and the APY is wrong. Likewise a pool older than a
-    week whose candles cover only a few days is not new, it has gaps. Such pools get insufficient_7d and no
+    CoinGecko skips days without trades. A pool older than a week whose first candle inside the window is only a few
+    days old is not new, it has gaps. Such pools get insufficient_7d and no
     7-day figures, so they are left out of the 7-day ranking and the new-pool list.
     """
     span = p.get("window_days")
@@ -121,8 +133,8 @@ def check_window(p, days=7, now=None):
         now = now or dt.datetime.now(dt.timezone.utc)
         created = dt.datetime.fromisoformat(p["pool_created_at"].replace("Z", "+00:00"))
         age = (now - created).total_seconds() / 86400
-    too_long = span > days + WINDOW_TOLERANCE_DAYS
-    gaps_in_old_pool = span < days - WINDOW_TOLERANCE_DAYS and age is not None and age >= days
+    too_long = span > days + MAX_WINDOW_EXTRA_DAYS
+    gaps_in_old_pool = span < MIN_APY_DAYS and age is not None and age >= days
     if too_long or gaps_in_old_pool:
         p["insufficient_7d"] = True
         p["young"] = False
@@ -136,8 +148,16 @@ def add_risk(cg, p):
     try:
         info = cg.get(f"/networks/solana/pools/{p['address']}/info").get("data") or []
         p["risk"], p["risk_reasons"], p["token"] = assess(info, p["tvl_usd"], p["pool_created_at"])
-    except Exception as e:
-        p["risk"], p["risk_reasons"] = "UNKNOWN", [f"pool info unavailable: {str(e)[:80]}"]
+    except Exception:
+        p["risk"], p["risk_reasons"] = "UNKNOWN", ["token data could not be read"]
+        p["risk_unread"] = True
+
+
+def looks_fake(p):
+    """A pool whose TVL is a made-up price times a token almost nobody holds."""
+    holders = (p.get("token") or {}).get("holders")
+    return holders is not None and holders < 100 and (p["tvl_usd"] or 0) > 100_000 \
+        and (p["volume_24h_usd"] or 0) < 0.01 * p["tvl_usd"]
 
 
 def scan(pages=10, min_tvl=10_000, cg=None, rpc=None, history_top=150, days=7, dex_min_volume=1_000, workers=6):
@@ -164,13 +184,17 @@ def scan(pages=10, min_tvl=10_000, cg=None, rpc=None, history_top=150, days=7, d
         if p["fdv_usd"] and p["base_price_native"] and p["base_price_usd"]:
             mcap[p["address"]] = int(p["fdv_usd"] * p["base_price_native"] / p["base_price_usd"] * 1e9)
     fees = pool_fees([p["address"] for p in pools], rpc=rpc, mcap_lamports=mcap)
+    # one RPC request per 100 accounts; without it Orca and Raydium CLMM pools simply get no net
+    factors = full_range_factors([p["address"] for p in pools if p["dex"] in CONCENTRATED_DEXES], rpc or Rpc())
     for p in pools:
         apply_fee(p, fees)
+        p["full_range_fee_factor"] = factors.get(p["address"])
     # 7-day view for the pools with a known fee, highest 24h volume first (2 OHLCV calls each)
     ranked = sorted((p for p in pools if p["swap_fee"] is not None), key=lambda p: p["volume_24h_usd"] or 0, reverse=True)
     # risk flags for every pool with a fee (1 pool-info call each)
     with ThreadPoolExecutor(workers) as ex:  # the client's lock keeps the shared rate limit
         list(ex.map(lambda p: (add_history(cg, p, days), add_risk(cg, p)), ranked[:history_top]))
+    pools = [p for p in pools if not looks_fake(p)]
     pools.sort(key=lambda p: (p.get("net_apy_pct") is not None, p.get("net_apy_pct") or p["fee_apy_pct"] or -1e9), reverse=True)
     return {"generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "provenance": "live", "source": "CoinGecko onchain API + Solana mainnet accounts",

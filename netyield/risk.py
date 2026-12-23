@@ -17,22 +17,33 @@ def _f(x):
 
 
 def assess(info_rows, tvl_usd, pool_created_at, now=None):
-    """info_rows: data[] of /networks/solana/pools/{pool}/info. Returns (level, reasons, token)."""
+    """Missing data is never "safe": it is a reason of its own, and no data at all is UNKNOWN.
+
+    info_rows: data[] of /networks/solana/pools/{pool}/info. Returns (level, reasons, token)."""
     now = now or dt.datetime.now(dt.timezone.utc)
     tokens = [r["attributes"] for r in info_rows if r.get("type") == "token"]
     risky = [t for t in tokens if t.get("address") not in QUOTES]
     hi, med = [], []
+    if not tokens:
+        return "UNKNOWN", ["no token data"], {}
     for t in risky:
         sym = t.get("symbol") or "?"
         if t.get("mint_authority") == "yes":
             hi.append(f"{sym}: mint authority live")
         if t.get("freeze_authority") == "yes":
             hi.append(f"{sym}: freeze authority live")
+        if any(t.get(k) not in ("yes", "no") for k in ("mint_authority", "freeze_authority")):
+            med.append(f"{sym}: mint or freeze authority not known")
         if t.get("is_honeypot") == "yes":
             hi.append(f"{sym}: flagged honeypot")
         # Top 10 includes pool vaults and exchanges, so the bar is high; big, listed tokens are skipped.
         top10 = _f(((t.get("holders") or {}).get("distribution_percentage") or {}).get("top_10"))
-        holders = (t.get("holders") or {}).get("count") or 0
+        count = (t.get("holders") or {}).get("count")
+        holders = count or 0
+        if count is None:
+            med.append(f"{sym}: number of holders not known")
+        elif count < 100:
+            hi.append(f"{sym}: only {count} holders")
         established = t.get("coingecko_coin_id") and holders > 50_000
         if top10 is not None and not established:
             if top10 > 80:

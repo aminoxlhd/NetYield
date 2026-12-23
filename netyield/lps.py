@@ -14,7 +14,7 @@ How each DEX is read (layouts from the programs' published source):
 - Meteora DAMM v2 Position: pool @8, nft_mint @40, unlocked/vested/permanent-locked liquidity u128 @152/@168/@184.
   Every position spans the pool's full price range, so value is proportional to liquidity.
 - PumpSwap, Raydium AMM v4 and CPMM: LP token. Holders from getTokenLargestAccounts (top 20); the pool's LP supply is
-  the PumpSwap pool field lp_supply u64 @203, or the LP mint supply for Raydium.
+  the pool's own count (PumpSwap lp_supply u64 @203; Raydium: raydium_lp_supply), which includes burned LP.
 NFT positions (Orca, Raydium CLMM, DAMM v2) belong to whoever holds the position NFT; owners come from the
 DAS getAssetBatch method (Helius).
 """
@@ -28,20 +28,21 @@ Q64 = 2 ** 64
 
 def rpc_url():
     for k in ("HELIUS_RPC_URL", "RPC_HELIUS_2"):
-        v = os.environ.get(k, "")
+        v = os.environ.get(k, "").strip()
         if v:
             return v if v.startswith("http") else "https://mainnet.helius-rpc.com/?api-key=" + v
-    return os.environ.get("SOLANA_RPC_URL", "https://api.mainnet-beta.solana.com")
+    return os.environ.get("SOLANA_RPC_URL", "").strip() or "https://api.mainnet-beta.solana.com"
 
 
 class Rpc:
-    def __init__(self, url=None, min_interval=0.1):
+    def __init__(self, url=None, min_interval=0.1, attempts=5, pause=3):
+        self.attempts, self.pause = attempts, pause  # a web request cannot wait as long as a scan
         self.url = url or rpc_url()
         self.min_interval, self._last, self.calls = min_interval, 0.0, 0
 
     def call(self, method, params):
         body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
-        for attempt in range(5):
+        for attempt in range(self.attempts):
             wait = self.min_interval - (time.time() - self._last)
             if wait > 0:
                 time.sleep(wait)
@@ -53,7 +54,7 @@ class Rpc:
                     j = json.load(r)
             except urllib.error.HTTPError as e:
                 if e.code == 429 or e.code >= 500:
-                    time.sleep(3 * (attempt + 1))
+                    time.sleep(self.pause * (attempt + 1))
                     continue
                 raise
             if "error" in j:
@@ -107,6 +108,11 @@ class Rpc:
         for k, (_, d) in self.accounts(list(holder)).items():
             out[holder[k]] = b58encode(d[32:64])
         return out
+
+
+def live_rpc():
+    """Client for one web request: short waits, so the visitor gets an answer inside the 60 s limit."""
+    return Rpc(min_interval=0.02, attempts=3, pause=1)
 
 
 def u128(b, o):
@@ -187,6 +193,12 @@ def b58decode32(s):
     return b58decode(s)
 
 
+def raydium_lp_supply(prog, pool_data):
+    """LP tokens as the pool counts them, burned ones included: AMM v4 lp_amount u64 @720, CPMM lp_supply u64 @333.
+    The mint's supply is smaller where LP was burned (POPCAT / SOL: 0.8% of the pool's count, read 2026-12-23)."""
+    return struct.unpack_from("<Q", pool_data, 720 if prog == RAY_AMM_V4 else 333)[0]
+
+
 def positions(rpc, pool, prog, pool_data):
     """List of (holder_key, kind, value, in_range) where holder_key is a wallet or an NFT mint to resolve."""
     out = []
@@ -229,7 +241,7 @@ def positions(rpc, pool, prog, pool_data):
             lp_mint, supply = b58encode(pool_data[107:139]), struct.unpack_from("<Q", pool_data, 203)[0]
         else:
             lp_mint = b58encode(pool_data[464:496] if prog == RAY_AMM_V4 else pool_data[136:168])
-            supply = int(rpc.call("getTokenSupply", [lp_mint])["value"]["amount"])
+            supply = raydium_lp_supply(prog, pool_data)
         largest = rpc.call("getTokenLargestAccounts", [lp_mint])["value"]
         accs = rpc.accounts([a["address"] for a in largest])
         for a in largest:
@@ -237,9 +249,9 @@ def positions(rpc, pool, prog, pool_data):
             if amt and a["address"] in accs:
                 out.append((b58encode(accs[a["address"]][1][32:64]), "wallet", float(amt), True))
         out.append(("__supply__", "supply", float(supply), True))
-        if prog == PUMPSWAP:  # canonical pools burn the LP minted at migration: that part is locked forever
-            minted = int(rpc.call("getTokenSupply", [lp_mint])["value"]["amount"])
-            out.append(("__burned__", "burned", float(max(supply - minted, 0)), True))
+        # LP burned at launch or migration is locked forever: the pool still counts it, the mint does not
+        minted = int(rpc.call("getTokenSupply", [lp_mint])["value"]["amount"])
+        out.append(("__burned__", "burned", float(max(supply - minted, 0)), True))
     return out
 
 

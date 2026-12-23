@@ -2,7 +2,8 @@
 
 history30: daily CoinGecko OHLCV (USD volume, pair price) for 30 days. For each day: fee APY that day
 (volume x LP fee / today's TVL x 365) and the running result of a full-range LP who joined 30 days ago
-(fees so far + impermanent loss so far, % of the deposit, vs just holding the two tokens).
+(fees so far + impermanent loss so far, % of the deposit, vs just holding the two tokens). In a concentrated pool
+the fees are scaled to what a full-range deposit gets (netyield/depth.py); DLMM has no such figure, so no chart.
 
 simulate: replays the last 7 days hour by hour for a concentrated position of `usd` dollars with a range of
 +/- `range_pct` around the price 7 days ago, on an Orca Whirlpool or Raydium CLMM pool.
@@ -13,8 +14,9 @@ simulate: replays the last 7 days hour by hour for a concentrated position of `u
 - Result vs holding the tokens deposited: fees, impermanent loss, net, time in range; same for a full-range position.
 Read-only.
 """
-import math, struct
+import math, struct, time
 from .apy import full_range_il
+from .depth import FULL_RANGE, full_range_factors
 from .fees import ORCA, RAY_CLMM, b58encode
 from .lps import u128
 
@@ -28,11 +30,12 @@ def _ohlcv(cg, pool, timeframe, currency, limit):
     return {int(r[0]): r for r in rows}
 
 
-def history30(cg, pool, lp_fee, tvl_usd, days=30):
+def history30(cg, pool, lp_fee, tvl_usd, days=30, now=None):
     """Daily rows oldest first: t, fee_apy_pct, price (base in quote), net_pct (full-range LP from day 0)."""
     usd = _ohlcv(cg, pool, "day", "usd", days + 1)
     tok = _ohlcv(cg, pool, "day", "token", days + 1)
-    ts = sorted(t for t in usd if t in tok)
+    start = (now or time.time()) // 86400 * 86400 - days * 86400  # CoinGecko skips days without trades
+    ts = sorted(t for t in usd if t in tok and t >= start)
     if len(ts) < 2 or not lp_fee or not tvl_usd:
         return []
     p0 = float(tok[ts[0]][1])  # open of the first day
@@ -80,7 +83,8 @@ def simulate(cg, rpc, pool, pool_row, usd=1000.0, range_pct=10.0, hours=168):
 
     usd_h = _ohlcv(cg, pool, "hour", "usd", hours + 1)
     tok_h = _ohlcv(cg, pool, "hour", "token", hours + 1)
-    ts = sorted(t for t in usd_h if t in tok_h)
+    start = time.time() // 3600 * 3600 - hours * 3600  # hours without trades have no candle: no older ones instead
+    ts = sorted(t for t in usd_h if t in tok_h and t >= start)
     if len(ts) < 24:
         return {"error": "not enough hourly history"}
     c_now = float(tok_h[ts[-1]][4])
@@ -121,35 +125,43 @@ def simulate(cg, rpc, pool, pool_row, usd=1000.0, range_pct=10.0, hours=168):
                 "hold_value_usd": round(hold, 2)}
 
     lo, hi = math.sqrt(p0 * (1 - r)) if r < 1 else 1e-30, math.sqrt(p0 * (1 + r))
-    return {"usd": usd, "range_pct": range_pct, "hours": len(ts) - 1,
+    return {"usd": usd, "range_pct": range_pct, "hours": round((ts[-1] - ts[0]) / 3600),
             "start": ts[0], "end": ts[-1], "price_move_pct": round((c_now / float(tok_h[ts[0]][1]) - 1) * 100, 3),
             "range": run(lo, hi), "full_range": run(1e-30, 1e30)}
 
 
 def pool_extras(address, usd=1000.0, range_pct=10.0, cg=None, rpc=None):
     """30-day history and (for Orca / Raydium CLMM) the range simulation for one pool. Live, read-only."""
-    import time
-    from .cg import CoinGecko
-    from .lps import Rpc
+    from .cg import live_client
+    from .lps import live_rpc
     from .lookup import cg_pools
     from .scan import apply_fee
     from .fees import pool_fees
     t = time.time()
-    cg, rpc = cg or CoinGecko(min_interval=0.05), rpc or Rpc(min_interval=0.02)
+    cg, rpc = cg or live_client(), rpc or live_rpc()
     p = cg_pools(cg, [address]).get(address)
     if not p:
         return {"error": "CoinGecko does not track this pool"}
     apply_fee(p, pool_fees([address], rpc=rpc))
     lp_fee = (p["swap_fee"] or 0) * (p["lp_share"] or 0)
-    out = {"address": address, "name": p["name"], "dex": p["dex"], "tvl_usd": p["tvl_usd"], "lp_fee": lp_fee}
+    account = rpc.accounts([address])
+    owner = account[address][0] if address in account else None
+    factor = 1.0 if owner in FULL_RANGE else full_range_factors([address], rpc, account).get(address)
+    out = {"address": address, "name": p["name"], "dex": p["dex"], "tvl_usd": p["tvl_usd"], "lp_fee": lp_fee,
+           "full_range_fee_factor": factor}
     try:
-        out["history"] = history30(cg, address, lp_fee, p["tvl_usd"])
-    except Exception as e:
-        out["history_error"] = str(e)[:160]
+        if factor is None:
+            out["history_error"] = "no full-range figure for this pool type: its fees go to narrow positions"
+        else:
+            out["history"] = history30(cg, address, lp_fee * factor, p["tvl_usd"])
+    except Exception:
+        out["history_error"] = "the daily history could not be read, try again in a minute"
+        out["partial"] = True
     try:
         out["sim"] = simulate(cg, rpc, address, p, usd, range_pct)
-    except Exception as e:
-        out["sim"] = {"error": f"simulation failed: {str(e)[:160]}"}
+    except Exception:
+        out["sim"] = {"error": "the simulation data could not be read, try again in a minute"}
+        out["partial"] = True
     out.update(generated_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), provenance="live",
                seconds=round(time.time() - t, 1))
     return out

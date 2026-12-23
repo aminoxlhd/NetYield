@@ -5,18 +5,28 @@ on:
   schedule:
     - cron: "17 */6 * * *"
   workflow_dispatch:
-permissions:
-  contents: write
+permissions: {}
 concurrency:
   group: rescan
   cancel-in-progress: false
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: python3 -m pip install -q --user --break-system-packages pytest==8.3.4 && python3 -m pytest -q
   scan:
+    needs: test
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 100
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
       - name: Scan pools (CoinGecko + Solana)
@@ -31,8 +41,11 @@ jobs:
           import json, sys
           d = json.load(open("data/scan.json"))
           n = sum(1 for p in d["pools"] if p.get("fee_apy_pct") is not None)
-          print(len(d["pools"]), "pools,", n, "with fee")
-          sys.exit(0 if n >= 1000 else "too few pools, keeping the old data")
+          net = sum(1 for p in d["pools"] if p.get("net_apy_pct") is not None)
+          unread = sum(1 for p in d["pools"] if p.get("risk_unread") or p.get("history_error"))
+          print(len(d["pools"]), "pools,", n, "with fee,", net, "with a 7-day result,", unread, "not read")
+          ok = n >= 1000 and net >= 800 and unread < 0.05 * len(d["pools"])
+          sys.exit(0 if ok else "incomplete scan, keeping the old data")
           PY
       - name: Publish the pool scan
         run: |
@@ -49,9 +62,11 @@ jobs:
         continue-on-error: true
         env:
           HELIUS_RPC_URL: ${{ secrets.HELIUS_RPC_URL }}
+          COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
         run: |
           test -n "$HELIUS_RPC_URL" || exit 0
           python -m netyield.lps data/scan.json --out data/lps.json
+          python -c 'import json, sys; n = len(json.load(open("data/lps.json"))["pools"]); sys.exit(0 if n >= 200 else f"only {n} pools read, keeping the old data")'
           python tools/build_site.py
           git add site/
           git diff --cached --quiet && exit 0

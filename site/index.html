@@ -1,15 +1,15 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>NetYield · net APY for Solana liquidity pools</title>
-<meta name="description" content="What a Solana liquidity provider really earns: fee yield minus impermanent loss for about 3,000 pools on Pump.fun, Meteora, Orca and Raydium. Read-only.">
+<title>NetYield · Solana LP fees minus impermanent loss, compared with holding</title>
+<meta name="description" content="See what a Solana liquidity provider gained or lost compared with just holding, and what the deposit became: swap fees, impermanent loss and price move for about 3,000 pools. Read-only.">
 <meta property="og:title" content="NetYield · know your net before you LP">
-<meta property="og:description" content="What a Solana liquidity provider really earns: fee yield minus impermanent loss for about 3,000 pools on Pump.fun, Meteora, Orca and Raydium. Read-only.">
+<meta property="og:description" content="See what a Solana liquidity provider gained or lost compared with just holding, and what the deposit became: swap fees, impermanent loss and price move for about 3,000 pools. Read-only.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://netyield-psi.vercel.app/">
 <meta property="og:image" content="https://netyield-psi.vercel.app/logo-banner.png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#0a0e16">
-<meta name="claude:search" content="A dark dashboard table of Solana liquidity pools ranked by net APY: fee yield minus impermanent loss over 7 days, with risk badges. Pick a DEX with the buttons on top (Pump.fun, Meteora, Orca, Raydium), filter by TVL and risk, switch to a new-pools tab, and click a pool to see what adding a sum would have earned per day. Also called an LP yield scanner or pool APY screener.">
+<meta name="claude:search" content="A dark dashboard table of Solana liquidity pools ranked by fees minus impermanent loss over 7 days, compared with holding, with risk badges. Pick a DEX with the buttons on top (Pump.fun, Meteora, Orca, Raydium), filter by TVL and risk, switch to a new-pools tab, and click a pool to see what a deposit became over the last 7 days. Also called an LP yield scanner or pool APY screener.">
 <style>
 :root{--bg:#0a0e16;--panel:#111827;--line:#1f2937;--txt:#e5e7eb;--mut:#8b95a7;--acc:#a78bfa;--red:#f43f5e;--amb:#f59e0b;--grn:#34d399}
 [hidden]{display:none!important}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.45 Inter,system-ui,-apple-system,sans-serif}
@@ -42,7 +42,7 @@ tbody tr{cursor:pointer}tbody tr:hover td{background:#0f1626}tbody tr.sel td{bac
 .risk{font-size:11px;padding:3px 8px;border-radius:999px;font-weight:700}
 .LOW{background:#0c2a20;color:var(--grn)}.MED{background:#2f2208;color:var(--amb)}.HIGH{background:#33101a;color:var(--red)}.UNKNOWN{background:#1f2937;color:var(--mut)}
 .detail{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:14px}.row span:last-child{text-align:right;overflow-wrap:anywhere}
-.row{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid var(--line)}.row:last-child{border:0}
+.row{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid var(--line)}.row:last-child{border:0}.row b{white-space:nowrap}
 .amt{width:110px;text-align:right}
 ul.why{margin:6px 0 0;padding-left:18px;color:var(--mut);font-size:13px}
 .note{color:var(--mut);font-size:12px;margin-top:8px}
@@ -59,25 +59,25 @@ footer{padding:8px 24px 20px;color:var(--mut);font-size:12px;max-width:1500px;ma
 .ex{display:flex;gap:16px;align-items:center;flex-wrap:wrap;cursor:pointer;border-color:#3b2f6b}.ex:hover{border-color:var(--acc)}.ex .big{font-size:22px;font-weight:800}.ex .arrow{color:var(--mut);font-size:20px}
 .chart svg{width:100%;height:auto;display:block}.chart .lg{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--mut);margin-top:6px}.chart .lg i{display:inline-block;width:12px;height:3px;border-radius:2px;margin-right:5px;vertical-align:middle}
 .simf{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:4px 0 8px;font-size:13px;color:var(--mut)}.simt{width:100%;min-width:0;font-size:13px}.simt td,.simt th{cursor:default;padding:6px;white-space:normal}
-body.pm .dexbar,body.pm #ex,body.pm .kpis,body.pm #mkt,body.pm #how{display:none}
+body.pm .dexbar,body.pm #ex,body.pm .kpis,body.pm #mkt{display:none}
 .ph{display:none}body.pm .ph{display:block}.ph .t{font-size:26px;font-weight:800;margin:4px 0}.ph .links{display:flex;gap:12px;flex-wrap:wrap;font-size:13px;margin-top:6px}
-.ph .tiles{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin-top:12px}.ph .tiles .card{padding:10px 12px}
+.ph .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-top:12px}.ph .tiles .card{padding:10px 12px}
 #pnl .tiles{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin:10px 0 14px}#pnc .tiles{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin:10px 0 14px}#pnl .tiles .card,#pnc .tiles .card{padding:10px 12px}@media (max-width:820px){#pnl .tiles,#pnc .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:820px){.ph .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .more{margin-top:10px;background:#0d1320;border:1px solid var(--line);border-radius:8px;padding:7px 14px;color:var(--txt);cursor:pointer;font:inherit;font-size:13px}
 @media (max-width:820px){.dexbar{grid-template-columns:repeat(3,minmax(0,1fr))}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.detail{grid-template-columns:minmax(0,1fr)}.v{font-size:20px}header,main{padding-left:16px;padding-right:16px}}
 </style><link rel="icon" href="/logo-mark.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/logo-512.png">
 </head><body>
-<header><a href="/" class="logo" style="display:flex;align-items:center;gap:9px;text-decoration:none;color:inherit"><img src="/logo-mark.svg" width="30" height="30" alt=""><span>Net<b>Yield</b></span></a><span class="pill">See what you really earn as a Solana LP</span><span class="pill">fees − impermanent loss, every pool</span><span class="upd"><span id="upd">loading…</span> · <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">Data by CoinGecko</a></span></header>
+<header><a href="/" class="logo" style="display:flex;align-items:center;gap:9px;text-decoration:none;color:inherit"><img src="/logo-mark.svg" width="30" height="30" alt=""><span>Net<b>Yield</b></span></a><span class="pill">What a Solana LP gains or loses compared with holding</span><span class="pill">fees − impermanent loss, last 7 days</span><span class="upd"><span id="upd">loading…</span> · <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">Data by CoinGecko</a></span></header>
 <main>
 <section class="dexbar" id="dexbar"></section>
 <section class="card ex" id="ex" hidden></section>
 <section class="card ph" id="ph"></section>
 <section class="kpis">
 <div class="card"><h3>Pools scanned</h3><div class="v" id="k1">–</div><div class="s" id="k1s"></div></div>
-<div class="card"><h3>Median fee APY</h3><div class="v p" id="k2">–</div><div class="s">7-day pools, not high risk, before IL</div></div>
-<div class="card"><h3>Positive net APY</h3><div class="v g" id="k3">–</div><div class="s" id="k3s">after impermanent loss, 7 days</div></div>
-<div class="card"><h3>IL ate more than half the fees</h3><div class="v r" id="k4">–</div><div class="s">of the pools with positive fee APY</div></div>
+<div class="card"><h3>Median fee APY</h3><div class="v p" id="k2">–</div><div class="s">full-range deposit, 7 days, before IL</div></div>
+<div class="card"><h3>Did better than holding</h3><div class="v g" id="k3">–</div><div class="s" id="k3s">fees minus impermanent loss, 7 days</div></div>
+<div class="card"><h3>IL ate more than half the fees</h3><div class="v r" id="k4">–</div><div class="s">of the pools with full-range fees</div></div>
 </section>
 <section class="card" id="mkt">
 <div class="tabs"><span class="tab on" data-t="est">Established pools (7 days)</span><span class="tab" data-t="young">New pools (under a week)</span><span class="tab" data-t="pairs">Same pair, every DEX</span><span class="tab" data-t="lps">Top LP wallets</span><span class="tab" data-t="pnl">Best LPs by real PnL</span></div>
@@ -85,7 +85,7 @@ body.pm .dexbar,body.pm #ex,body.pm .kpis,body.pm #mkt,body.pm #how{display:none
 <input type="search" id="q" placeholder="Search a token or pair, or paste ANY pool or wallet address and press Enter"><button class="more" id="lkb" style="margin:0">Look up live</button>
 <select id="dex"><option value="">All pool types</option></select>
 <select id="tvl"><option value="0">Any TVL</option><option value="50000" selected>TVL &gt; $50k</option><option value="250000">TVL &gt; $250k</option><option value="1000000">TVL &gt; $1M</option></select>
-<label class="chk"><input type="checkbox" id="hide" checked> Hide high risk</label>
+<label class="chk"><input type="checkbox" id="hide" checked> Hide high and unknown risk</label>
 </div>
 <div class="note" id="lk"></div>
 <div class="tw"><table><thead><tr id="hd"></tr></thead><tbody id="tb"></tbody></table></div>
@@ -94,9 +94,9 @@ body.pm .dexbar,body.pm #ex,body.pm .kpis,body.pm #mkt,body.pm #how{display:none
 </section>
 <section class="detail" id="det" hidden>
 <div class="card"><h3 id="dt"></h3><div id="dbody"></div></div>
-<div class="card"><h3>If you add <input class="amt" id="amt" type="number" value="1000" min="1"> USD</h3><div id="calc"></div></div>
+<div class="card"><h3>If you had added <input class="amt" id="amt" type="number" value="1000" min="1"> USD</h3><div id="calc"></div></div>
 <div class="card wl" id="pair" hidden><h3>Same pair on other DEXes</h3><div id="pairb"></div></div>
-<div class="card chart" id="h30"><h3>Last 30 days · full-range LP who joined 30 days ago</h3><div id="h30b" class="note">loading live history…</div></div>
+<div class="card chart" id="h30"><h3 id="h30t">Last 30 days · full-range LP who joined at the start</h3><div id="h30b" class="note">loading live history…</div></div>
 <div class="card" id="simc"><h3>Range simulator · last 7 days, hour by hour</h3><div class="simf">Range ± <select id="rng"><option>1</option><option>2</option><option>5</option><option selected>10</option><option>20</option><option>50</option></select> % around the price 7 days ago, with the USD amount above <button class="more" id="simgo" style="margin:0">Simulate</button></div><div id="simout" class="note">loading…</div></div>
 <div class="card wl" id="plp" hidden><h3>Who provides the liquidity · click a wallet to open its page</h3><div id="plpb"></div></div>
 </section>
@@ -105,10 +105,12 @@ body.pm .dexbar,body.pm #ex,body.pm .kpis,body.pm #mkt,body.pm #how{display:none
 <section class="card" id="wal" hidden><h3 id="wt" style="text-transform:none;letter-spacing:0;font-size:13px"></h3><div id="wb"></div></section>
 <section class="card" id="how"><h3>How the numbers are made</h3>
 <div class="s" style="font-size:13px;line-height:1.6">
-<b>Fee APY</b> = average daily volume × fee that reaches LPs ÷ TVL × 365. Volume and TVL come from CoinGecko's onchain API (pool megafilter and daily OHLCV). The fee tier is read from each pool's own account on Solana (Orca, Meteora DLMM and DAMM v2, Raydium CLMM / CPMM / AMM v4, PumpSwap fee config), and the protocol's cut is taken out.<br>
-<b>Impermanent loss</b> = 2√r ÷ (1+r) − 1, where r is the pair's own price now ÷ 7 days ago (base priced in the quote token, from OHLCV). It is the loss of a full-range position against simply holding.<br>
-<b>Net APY</b> = fee APY − IL, both annualised over the same 7 days. New pools have no week of history, so they show the net return since launch and per day instead.<br>
-Known limits: Meteora DLMM and DAMM v2 use the base fee, so their fee APY is a floor. <b>Live lookup</b>: paste any pool or wallet address and press Enter. The page asks our server (a Vercel function) to read it from Solana and CoinGecko right now; a wallet's positions are found on Orca, Raydium CLMM / AMM v4 / CPMM, Meteora DLMM / DAMM v2 and PumpSwap.<br><b>LP wallets</b> are read from Solana: every position of the pool (Orca, Raydium CLMM, Meteora DLMM and DAMM v2; the owner of a position NFT is its holder) or the 20 largest LP-token holders (PumpSwap, Raydium AMM v4 / CPMM). Each position is valued at today's price, so the share is of the pool's value now, and USD = share × TVL. Only the 300 largest pools that are not high risk are covered. Add / remove history comes from CoinGecko's liquidity events, which cover PumpSwap and Meteora DAMM v2. An address marked program is a vault, locker or other program account, not a person.<br>Concentrated positions earn more fees and take more IL than the pool average. Volumes include bots and wash trading. Past numbers are not a promise.
+<b>Fee APY</b> = average daily volume × fee that reaches LPs ÷ TVL × 365. Days run from the open of the day 7 days ago to now, so 7 to 8 days, and the volume is that of the same days. Volume and TVL come from CoinGecko's onchain API (pool megafilter and daily OHLCV). The fee tier is read from each pool's own account on Solana (Orca, Meteora DLMM and DAMM v2, Raydium CLMM / CPMM / AMM v4, PumpSwap fee config), and the protocol's cut is taken out.<br>
+<b>Impermanent loss</b> = 2√r ÷ (1+r) − 1, where r is the pair's own price now ÷ at the open of the day 7 days ago (UTC) (base priced in the quote token, from OHLCV). It is the loss of a full-range position against simply holding.<br>
+<b>Fees − IL, vs holding</b> = fee APY of a full-range deposit − IL, both over the same days and annualised. It says how much better or worse the LP did <b>than keeping the two tokens</b>. It is <b>not a profit</b>: when the token falls, holding loses too. <b>Deposit, 7 days</b> is the result itself: √r × (1 + fees) − 1, priced in the quote token.<br>
+<b>Concentrated pools</b> (Orca, Raydium CLMM, Meteora DLMM): the fee APY is the pool average, and most of it goes to narrow positions. For the comparison, Orca and Raydium CLMM fees are scaled to what a full-range deposit gets (its liquidity ÷ the pool's active liquidity, both read on Solana). Meteora DLMM shows its fee APY without a comparison. Use the range simulator for a narrow position.<br>
+New pools have no week of history, so they show the result since launch and per day instead.<br>
+Known limits: Meteora DLMM and DAMM v2 use the base fee, so their fee APY is a floor. <b>Live lookup</b>: paste any pool or wallet address and press Enter. The page asks our server (a Vercel function) to read it from Solana and CoinGecko right now; a wallet's positions are found on Orca, Raydium CLMM / AMM v4 / CPMM, Meteora DLMM / DAMM v2 and PumpSwap.<br><b>LP wallets</b> are read from Solana: every position of the pool (Orca, Raydium CLMM, Meteora DLMM and DAMM v2; the owner of a position NFT is its holder) or the 20 largest LP-token holders (PumpSwap, Raydium AMM v4 / CPMM). Each position is valued at today's price, so the share is of the pool's value now, and USD = share × TVL. Only the 300 largest pools that are not high risk are covered. Add / remove history comes from CoinGecko's liquidity events, which cover PumpSwap and Meteora DAMM v2. An address marked program is a vault, locker or other program account, not a person.<br>Concentrated positions earn more fees and take more IL than a full-range one. Fees use today's TVL. Volumes include bots and wash trading. Past numbers are not a promise.
 </div></section>
 </main>
 <footer>Read-only · no wallet, no signing · <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">Data by CoinGecko API</a> + Solana mainnet accounts · not financial advice</footer>
@@ -118,6 +120,16 @@ const fmtUsd=x=>x==null?'–':x>=1e9?'$'+(x/1e9).toFixed(2)+'B':x>=1e6?'$'+(x/1e
 const pct=(x,d=1)=>x==null?'–':(Math.abs(x)>=1000?Math.round(x).toLocaleString():x.toFixed(d))+'%';
 const sgn=x=>x==null?'m':x>=0?'g':'r';
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+// Pools whose average fee is not what a full-range deposit gets. Without the measured factor there is no comparison:
+// fees of narrow positions with the impermanent loss of a full-range one are nobody's result.
+const CONC={orca:1,'raydium-clmm':1,meteora:1};
+const isAddr=a=>typeof a==='string'&&/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(a);
+function norm(p){const narrow=CONC[p.dex]||String(p.fee_source||'').startsWith('coingecko'),k=narrow?p.full_range_fee_factor:1;p.nonet=null;
+ p.ffr=p.fee_apy_7d_pct==null||k==null?null:p.fee_apy_7d_pct*k;
+ if(k==null){p.net_apy_pct=p.net_window_pct=p.net_per_day_pct=null;if(p.fee_apy_7d_pct!=null)p.nonet=p.dex==='meteora'?'DLMM fees go to narrow positions: no full-range comparison':'Fees go to narrow positions and the full-range part is not measured yet'}
+ p.dep=p.ffr==null||!(p.price_ratio_7d>0)||!p.window_days?null:(Math.sqrt(p.price_ratio_7d)*(1+p.ffr/36500*p.window_days)-1)*100;return p}
+const qsym=p=>((p.name||'').split(' / ')[1]||'the quote token').replace(/\s+[\d.]+%$/,'');
+const bad=p=>p.risk==='HIGH'||!p.risk||p.risk==='UNKNOWN';
 let L={},W=null,EV={},D=[],tab='est',sortK='net_apy_pct',sortD=-1,sel=null,fam='',lim=200;
 const FAMS=[['','All DEXes','#8b7cf6'],['pump','Pump.fun','#4ade80'],['meteora','Meteora','#f97316'],['orca','Orca','#facc15'],['raydium','Raydium','#38bdf8'],['other','Others','#94a3b8']];
 const famOf=d=>d==='pumpswap'?'pump':d.startsWith('meteora')?'meteora':d.startsWith('orca')?'orca':d.startsWith('raydium')?'raydium':'other';
@@ -125,11 +137,11 @@ const LBL={pumpswap:'PumpSwap',meteora:'Meteora DLMM','meteora-damm-v2':'Meteora
 const lbl=d=>LBL[d]||d;
 const B=()=>D.filter(p=>!fam||famOf(p.dex)===fam);
 function dexbar(){$('dexbar').innerHTML=FAMS.map(([k,n,c])=>{const P=D.filter(p=>!k||famOf(p.dex)===k);if(k==='other'&&!P.length)return '';
-  return `<button class="dx ${k===fam?'on':''}" data-f="${k}"><div class="n"><span class="dot" style="background:${c}"></span>${n}</div><div class="c">${P.length.toLocaleString()} pools · ${P.filter(p=>p.net_apy_pct>0&&p.risk!=='HIGH').length} positive net</div></button>`}).join('');
+  return `<button class="dx ${k===fam?'on':''}" data-f="${k}"><div class="n"><span class="dot" style="background:${c}"></span>${n}</div><div class="c">${P.length.toLocaleString()} pools · ${P.filter(p=>p.net_apy_pct>0&&!bad(p)).length} beat holding</div></button>`}).join('');
  document.querySelectorAll('.dx').forEach(b=>b.onclick=()=>{fam=b.dataset.f;lim=200;dexbar();opts();kpis();render()})}
 function opts(){$('dex').innerHTML='<option value="">All pool types</option>'+[...new Set(B().map(p=>p.dex))].sort().map(d=>`<option value="${esc(d)}">${esc(lbl(d))}</option>`).join('')}
-const COLS={est:[['#',null],['Pool','name'],['DEX · fee',null],['TVL','tvl_usd'],['Vol 24h','volume_24h_usd'],['Fee APY 7d','fee_apy_7d_pct'],['IL 7d (yr)','il_apy_pct'],['Net APY','net_apy_pct'],['Risk','risk']],
-young:[['#',null],['Pool','name'],['DEX · fee',null],['TVL','tvl_usd'],['Vol 24h','volume_24h_usd'],['Age','window_days'],['IL since launch','il_7d_pct'],['Net since launch','net_window_pct'],['Net / day','net_per_day_pct'],['Risk','risk']]};
+const COLS={est:[['#',null],['Pool','name'],['DEX · fee',null],['TVL','tvl_usd'],['Vol 24h','volume_24h_usd'],['Fee APY 7d','fee_apy_7d_pct'],['IL 7d (yr)','il_apy_pct'],['Fees − IL, vs holding (yr)','net_apy_pct'],['Deposit, 7 days','dep'],['Risk','risk']],
+young:[['#',null],['Pool','name'],['DEX · fee',null],['TVL','tvl_usd'],['Vol 24h','volume_24h_usd'],['Age','window_days'],['IL since launch','il_7d_pct'],['Fees − IL, vs holding','net_window_pct'],['Per day','net_per_day_pct'],['Deposit since launch','dep'],['Risk','risk']]};
 function head(){$('hd').innerHTML=COLS[tab].map(([n,k])=>`<th data-k="${k||''}">${n}${k===sortK?(sortD<0?' ▾':' ▴'):''}</th>`).join('');
  document.querySelectorAll('#hd th').forEach(th=>th.onclick=()=>{const k=th.dataset.k;if(!k)return;sortD=k===sortK?-sortD:-1;sortK=k;render()})}
 const sh=a=>a.slice(0,4)+'…'+a.slice(-4);
@@ -146,9 +158,9 @@ function renderPnl(){const us=v=>v==null?'–':(v<0?'-$':'$')+Math.abs(v).toLoca
  const C=[['#'],['Wallet'],['Biggest position'],['Value now','value_usd'],['Deposited','deposited_usd'],['Taken out','withdrawn_usd'],['PnL (USD)','pnl_usd'],['PnL %','pnl_pct'],['Vs holding','vs_hold_usd']];
  $('hd').innerHTML=C.map(([n,k])=>`<th data-k="${k||''}"${k?' style="cursor:pointer"':''}>${n}${k===plK?' ▾':''}</th>`).join('');
  if(!PL){$('tb').innerHTML='';$('more').hidden=true;$('cnt').textContent='Wallet PnL not computed yet (it refreshes after each rescan). Open any wallet to compute its PnL live.';return}
- const R=PL.wallets.slice().sort((x,y)=>(y[plK]??-1e99)-(x[plK]??-1e99));
- $('more').hidden=R.length<=lim;$('cnt').textContent=`${Math.min(R.length,lim)} of ${R.length} wallets · open positions of the largest LP wallets, from their own transactions · ${PL.generated_at.replace('T',' ').slice(0,16)} UTC · click a column to sort, a wallet for the detail`;
- $('tb').innerHTML=R.slice(0,lim).map((w,i)=>`<tr data-w="${w.a}"><td class="m">${i+1}</td><td><a class="addr wl" href="/wallet/${w.a}">${sh(w.a)} →</a></td><td>${esc(w.top||'')} <span class="m">${w.with_pnl} of ${w.positions} read</span></td><td class="b">${us(w.value_usd)}</td><td>${us(w.deposited_usd)}</td><td>${us(w.withdrawn_usd)}</td><td class="${sgn(w.pnl_usd)}">${us(w.pnl_usd)}</td><td class="${sgn(w.pnl_pct)}">${w.pnl_pct==null?'–':pct(w.pnl_pct)}</td><td class="${sgn(w.vs_hold_usd)}">${us(w.vs_hold_usd)}</td></tr>`).join('');
+ const full=w=>w.complete??w.with_pnl===w.positions,R=PL.wallets.slice().sort((x,y)=>full(y)-full(x)||(y[plK]??-1e99)-(x[plK]??-1e99));
+ $('more').hidden=R.length<=lim;$('cnt').textContent=`${Math.min(R.length,lim)} of ${R.length} wallets · open positions of the largest LP wallets, from their own transactions · ${PL.generated_at.replace('T',' ').slice(0,16)} UTC · wallets with unread positions are listed last · click a column to sort, a wallet for the detail`;
+ $('tb').innerHTML=R.slice(0,lim).map((w,i)=>`<tr data-w="${w.a}"><td class="m">${i+1}</td><td><a class="addr wl" href="/wallet/${w.a}">${sh(w.a)} →</a></td><td>${esc(w.top||'')} ${full(w)?'':`<span class="tag">partial: ${w.with_pnl} of ${w.positions} positions</span>`}</td><td class="b">${us(w.value_usd)}</td><td>${us(w.deposited_usd)}</td><td>${us(w.withdrawn_usd)}</td><td class="${sgn(w.pnl_usd)}">${us(w.pnl_usd)}</td><td class="${sgn(w.pnl_pct)}">${w.pnl_pct==null?'–':pct(w.pnl_pct)}</td><td class="${sgn(w.vs_hold_usd)}">${us(w.vs_hold_usd)}</td></tr>`).join('');
  document.querySelectorAll('#hd th').forEach(th=>{if(th.dataset.k)th.onclick=()=>{plK=th.dataset.k;renderPnl()}});
  document.querySelectorAll('#tb tr').forEach(tr=>tr.onclick=()=>{location.href='/wallet/'+tr.dataset.w})}
 function wallet(a,w=W&&W[a]){$('wal').hidden=false;if(WM)walletHead(a,w);const liveBtn=w&&w.live?'<span class="tag">live, all DEXes</span>':` · <a href="#" id="wlive">Load live (all DEXes) ↻</a>`;
@@ -157,7 +169,7 @@ function wallet(a,w=W&&W[a]){$('wal').hidden=false;if(WM)walletHead(a,w);const l
  const pr=w.pools.map(p=>{const q=D.find(x=>x.address===p.pool)||{};return `<tr class="w" data-a="${p.pool}"><td><b>${esc(p.name)}</b></td><td><span class="dex">${esc(lbl(p.dex))}</span></td><td>${(p.share*100).toFixed(p.share<0.001?4:2)}%</td><td class="b">${fmtUsd(p.usd)}</td><td>${p.in_range==null?'<span class="m">–</span>':p.in_range?'<span class="g">in range</span>':'<span class="a">out of range</span>'}</td><td class="${sgn(q.net_apy_pct)}">${q.net_apy_pct!=null?pct(q.net_apy_pct):q.net_per_day_pct!=null?pct(q.net_per_day_pct)+'/d':'–'}</td><td><span class="risk ${q.risk||'UNKNOWN'}">${q.risk||'?'}</span></td></tr>`}).join('');
  const act=(w.activity||[]).slice(0,20).map(e=>`<tr><td>${esc((e.t||'').slice(0,16).replace('T',' '))} <span class="m">${ago(e.t)}</span></td><td class="${e.kind==='add'?'g':'r'}">${e.kind==='add'?'added':'removed'}</td><td>${esc(e.name)}</td><td>${fmtUsd(e.usd)}</td><td><a href="https://solscan.io/tx/${esc(e.tx)}" target="_blank" rel="noopener">tx ↗</a></td></tr>`).join('');
  $('wb').innerHTML=`<div class="row"><span class="m">${w.live?"LP value, all positions found live":"LP value in the pools read ahead of time"}</span><span class="b">${fmtUsd(w.usd)} in ${w.pools.length} pool${w.pools.length>1?'s':''}</span></div>
- <div class="tw"><table class="lpt"><thead><tr><th>Pool</th><th>DEX</th><th>Share of pool</th><th>Value</th><th>Range</th><th>Pool net APY</th><th>Risk</th></tr></thead><tbody>${pr}</tbody></table></div>
+ <div class="tw"><table class="lpt"><thead><tr><th>Pool</th><th>DEX</th><th>Share of pool</th><th>Value</th><th>Range</th><th>Pool, vs holding (yr)</th><th>Risk</th></tr></thead><tbody>${pr}</tbody></table></div>
  ${act?`<h3 style="margin-top:14px">Recent adds and removes</h3><div class="tw"><table class="lpt"><tbody>${act}</tbody></table></div>`:'<div class="note">No add / remove history: CoinGecko liquidity events cover PumpSwap and Meteora DAMM v2 pools only.</div>'}`;
  if($('wlive'))$('wlive').onclick=e=>{e.preventDefault();live(a)};
  document.querySelectorAll('#wb tr.w').forEach(tr=>tr.onclick=()=>{location.href='/pool/'+tr.dataset.a});
@@ -175,11 +187,11 @@ function pnlCard(a){if(PNLA===a)return;PNLA=a;$('pnl').hidden=false;
  $('pnlb').innerHTML='<div class="note"><a href="#" id="pnlgo">Compute the PnL of this wallet\'s open positions ↻</a> (reads its transactions live, up to ~40 s)</div>';$('pnlgo').onclick=e=>{e.preventDefault();pnl(a)}}
 function pnlClosed(a){$('pnc').hidden=false;$('pncb').innerHTML='<div class="note">Reading the wallet\'s latest transactions for liquidity it has already removed… (up to ~45 s)</div>';
  const us=v=>v==null?'–':(v<0?'-$':'$')+Math.abs(v).toLocaleString(undefined,{maximumFractionDigits:Math.abs(v)<100?2:0}),sp=v=>v==null?'':' ('+(v>0?'+':'')+v.toFixed(1)+'%)',dd=t=>t?new Date(t*1000).toISOString().slice(0,10):'–';
- fetch('/api/pnl?closed=1&address='+encodeURIComponent(a)).then(r=>r.json()).then(j=>{if(PNLA!==a)return;
+ fetch('/api/pnl?address='+encodeURIComponent(a)+'&closed=1').then(r=>r.json()).then(j=>{if(PNLA!==a)return;
   if(j.error){$('pncb').innerHTML='<div class="note">Closed positions: '+esc(j.error)+'</div>';return}
-  const T=j.total,since=`${j.transactions_read} transactions read${j.oldest?', back to '+dd(j.oldest):''}${j.complete?' (the whole history)':''}`;
-  if(!j.positions.length){$('pncb').innerHTML=`<div class="note">No closed LP position in this wallet's latest transactions (${since}).</div>`;return}
-  $('pncb').innerHTML=`<div class="tiles">${[['Realised PnL',us(T.pnl_usd)+sp(T.pnl_pct),sgn(T.pnl_usd)],['Vs just holding the tokens',us(T.vs_hold_usd),sgn(T.vs_hold_usd)],['Deposited',us(T.deposited_usd),''],['Taken out',us(T.withdrawn_usd),''],['Closed pools read',T.with_pnl+' of '+T.positions,'']].map(([k,v,c])=>`<div class="card"><h3>${k}</h3><div class="v ${c}" style="font-size:20px">${v}</div></div>`).join('')}</div>
+  const T=j.total,since=`${j.transactions_read} transactions read${j.oldest?', back to '+dd(j.oldest):''}${j.complete?' (the whole history)':''}`,miss=(j.missing||[]).length?`<div class="note a">Incomplete, so no total: ${esc(j.missing.join('; '))}.</div>`:'';
+  if(!j.positions.length){$('pncb').innerHTML=`<div class="note">No closed LP position in this wallet's latest transactions (${since}).</div>${miss}`;return}
+  $('pncb').innerHTML=`<div class="tiles">${[['Realised PnL',us(T.pnl_usd)+sp(T.pnl_pct),sgn(T.pnl_usd)],['Vs just holding the tokens',us(T.vs_hold_usd),sgn(T.vs_hold_usd)],['Deposited',us(T.deposited_usd),''],['Taken out',us(T.withdrawn_usd),''],['Closed pools read',T.with_pnl+' of '+T.positions,'']].map(([k,v,c])=>`<div class="card"><h3>${k}</h3><div class="v ${c}" style="font-size:20px">${v}</div></div>`).join('')}</div>${miss}
   <div class="tw"><table class="lpt"><thead><tr><th>Pool</th><th>DEX</th><th>Opened</th><th>Closed</th><th>Deposited</th><th>Taken out</th><th>PnL</th><th>Vs holding</th></tr></thead><tbody>${j.positions.map(p=>`<tr class="w" data-a="${esc(p.pool)}"><td><b>${esc(p.name)}</b></td><td><span class="dex">${esc(lbl(p.dex))}</span></td><td class="m">${dd(p.opened)}</td>${p.pnl_usd==null?`<td colspan="5" class="m" style="white-space:normal">${esc(p.note||'no PnL')}</td>`:`<td class="m">${dd(p.closed)}</td><td>${us(p.deposited_usd)}</td><td>${us(p.withdrawn_usd)}</td><td class="${sgn(p.pnl_usd)}">${us(p.pnl_usd)}${sp(p.pnl_pct)}</td><td class="${sgn(p.vs_hold_usd)}">${us(p.vs_hold_usd)}</td>`}</tr>`).join('')}</tbody></table></div>
   <div class="note">Liquidity instructions (adds, removes, fee claims; swaps are ignored) found in ${since}, grouped by pool. PnL = taken out − deposited at the CoinGecko daily price of each day. Older positions are not shown.</div>`;
   document.querySelectorAll('#pncb tr.w').forEach(tr=>tr.onclick=()=>{location.href='/pool/'+tr.dataset.a})}).catch(()=>{$('pncb').innerHTML='<div class="note">Closed positions could not be read right now. Try again.</div>'})}
@@ -190,7 +202,7 @@ function pnl(a){$('pnlb').innerHTML='<div class="note">Reading every add, remove
   if(j.error){$('pnlb').innerHTML='<div class="note">PnL: '+esc(j.error)+'</div>';return}
   const T=j.total;if(!T.with_pnl)['pnl_usd','pnl_pct','deposited_usd','withdrawn_usd','value_usd','unclaimed_usd'].forEach(k=>T[k]=null);if(!j.positions.some(p=>p.vs_hold_usd!=null))T.vs_hold_usd=null;const t=(k,v,c='')=>`<div class="card"><h3>${k}</h3><div class="v ${c}" style="font-size:20px">${v}</div></div>`;
   if(!j.positions.length){$('pnlb').innerHTML='<div class="note">No open LP position found for this wallet.</div>';return}
-  $('pnlb').innerHTML=`<div class="tiles">${t('PnL (USD)',us(T.pnl_usd)+sp(T.pnl_pct),sgn(T.pnl_usd))}${t('Vs just holding the tokens',us(T.vs_hold_usd),sgn(T.vs_hold_usd))}${t('Deposited',us(T.deposited_usd))}${t('Taken out (incl. fees claimed)',us(T.withdrawn_usd))}${t('Value now',us(T.value_usd))}${t('Of which fees not collected',us(T.unclaimed_usd),T.unclaimed_usd?'g':'m')}</div>
+  $('pnlb').innerHTML=`<div class="tiles">${t('PnL (USD)',us(T.pnl_usd)+sp(T.pnl_pct),sgn(T.pnl_usd))}${t('Vs just holding the tokens',us(T.vs_hold_usd),sgn(T.vs_hold_usd))}${t('Deposited',us(T.deposited_usd))}${t('Taken out (incl. fees claimed)',us(T.withdrawn_usd))}${t('Value now',us(T.value_usd))}${t('Of which fees not collected',us(T.unclaimed_usd),T.unclaimed_usd?'g':'m')}</div>${T.with_pnl<T.positions?`<div class="note a">PnL of ${T.with_pnl} of ${T.positions} positions. The others are worth ${us(T.no_pnl_usd)} and are not in the total.</div>`:''}
   <div class="tw"><table class="lpt"><thead><tr><th>Pool</th><th>DEX</th><th>Opened</th><th>Deposited</th><th>Taken out</th><th>Uncollected fees</th><th>Value now</th><th>PnL</th><th>Vs holding</th></tr></thead><tbody>${j.positions.map(p=>{const uf=`<td class="${p.unclaimed_usd?'g':'m'}">${p.unclaimed_usd==null?'not read':us(p.unclaimed_usd)}</td>`;return `<tr class="w" data-a="${esc(p.pool)}"><td><b>${esc(p.name)}</b></td><td><span class="dex">${esc(lbl(p.dex))}</span></td><td class="m">${p.opened?new Date(p.opened*1000).toISOString().slice(0,10):'–'}</td>${p.pnl_usd==null?`<td colspan="2" class="m" style="white-space:normal">${esc(p.note||'no price history for the deposit days')}</td>${uf}<td class="b">${us(p.usd)}</td><td>–</td><td class="${sgn(p.vs_hold_usd)}">${us(p.vs_hold_usd)}${sp(p.vs_hold_pct)}</td>`:`<td>${us(p.deposited_usd)}</td><td>${us(p.withdrawn_usd)}</td>${uf}<td class="b">${us(p.usd)}</td><td class="${sgn(p.pnl_usd)}">${us(p.pnl_usd)}${sp(p.pnl_pct)}</td><td class="${sgn(p.vs_hold_usd)}">${us(p.vs_hold_usd)}${sp(p.vs_hold_pct)}</td>`}</tr>`}).join('')}</tbody></table></div>
   <div class="note">PnL = value now + taken out − deposited, each deposit and withdrawal valued at the CoinGecko daily price of its day. “Vs holding” compares the position with simply keeping the same tokens (today's CoinGecko prices): it is fees earned minus impermanent loss. Value now = share of the pool × CoinGecko TVL + the fees earned and not collected yet, computed from the pool's fee growth on Solana (Orca, Raydium CLMM, Meteora DLMM; LP-token pools keep their fees inside the pool; “not read” = DAMM v2 or a check failed, nothing is added). Open positions only${j.not_read?`; ${j.not_read} smaller positions not read`:''}. Live ${j.seconds}s · ${j.generated_at.replace('T',' ').slice(0,16)} UTC.</div>`;
   document.querySelectorAll('#pnlb tr.w').forEach(tr=>tr.onclick=()=>{location.href='/pool/'+tr.dataset.a})}).catch(()=>{$('pnlb').innerHTML='<div class="note">PnL could not be read right now (the wallet may have too long a history). Try again.</div>';pnlClosed(a)})}
@@ -200,13 +212,13 @@ function live(a){$('lk').innerHTML='Reading Solana and CoinGecko live for <span 
   if(j.error){$('lk').textContent='Live lookup: '+j.error;if(PM&&!D.some(x=>x.address===PM))$('ph').innerHTML='<a href="/">← All pools</a><div class="note">'+esc(j.error)+'</div>';return}
   const t=`Live lookup ${j.seconds}s · ${j.generated_at.replace('T',' ').slice(0,16)} UTC`;
   if(j.type==='pool'&&WM){location.replace('/pool/'+a)}
-  else if(j.type==='pool'){const p=j.pool;p.live=true;const i=D.findIndex(x=>x.address===p.address);if(i>=0)D[i]={...D[i],...p};else D.push(p);
-   const ok=(j.lps||[]).filter(l=>l.wallet);L[p.address]={live:true,lps:ok,positions:j.positions,basis:'',burned_share:j.burned_share};
+  else if(j.type==='pool'){const p=norm(j.pool);p.live=true;const i=D.findIndex(x=>x.address===p.address);if(i>=0)D[i]={...D[i],...p};else D.push(p);
+   const ok=(j.lps||[]).filter(l=>isAddr(l.wallet));L[p.address]={live:true,lps:ok,positions:j.positions,basis:'',burned_share:j.burned_share};
    if(!ok.length)L[p.address].lps=[];if(j.events)EV[p.address]=j.events;
    $('lk').innerHTML=`${t} · pool <b>${esc(p.name)}</b> (${esc(lbl(p.dex))})${p.swap_fee==null?' · fee unknown for this DEX, so no APY':''}${(j.lps||[]).some(l=>l.error)?' · LP wallets not readable for this pool type':''}`;
    sel=p.address;detail();$('det').scrollIntoView({behavior:'smooth'})}
   else if(j.type==='wallet'&&PM){$('ph').innerHTML='<a href="/">← All pools</a><div class="note">This address is a wallet, not a pool. Paste it in the search box on the main page to see its LP positions.</div>'}
-  else if(j.type==='wallet'){(j.positions||[]).forEach(m=>{const p=m.pool_info;if(p&&!D.some(x=>x.address===p.address)){p.live=true;D.push(p)}});
+  else if(j.type==='wallet'){(j.positions||[]).forEach(m=>{const p=m.pool_info;if(p&&!D.some(x=>x.address===p.address)){p.live=true;D.push(norm(p))}});
    const w={live:true,kind:'wallet',usd:j.usd,pools:(j.positions||[]).map(m=>({pool:m.pool,name:m.pool_info?m.pool_info.name:sh(m.pool),dex:m.pool_info?m.pool_info.dex:'?',share:m.share,usd:m.usd||0,in_range:m.in_range==null?null:m.in_range})),activity:j.events};
    if(!w.pools.length)w.pools=[];$('lk').textContent=`${t} · wallet with ${w.pools.length} LP position${w.pools.length===1?'':'s'} (${j.token_accounts} token accounts checked)`;
    if(w.pools.length)wallet(a,w);else if(WM){walletHead(a,w);$('wal').hidden=false;$('wt').innerHTML=`Wallet <span class="addr">${esc(a)}</span> · ${sol(esc(a))}`;$('wb').innerHTML='<div class="note">No LP position found on Orca, Raydium, Meteora or PumpSwap.</div>'}else{$('wal').hidden=false;$('wt').innerHTML=`Wallet <span class="addr">${esc(a)}</span> · ${sol(esc(a))}`;$('wb').innerHTML='<div class="note">No LP position found on Orca, Raydium, Meteora or PumpSwap.</div>';$('wal').scrollIntoView({behavior:'smooth'})}}
@@ -215,15 +227,15 @@ function live(a){$('lk').innerHTML='Reading Solana and CoinGecko live for <span 
 function go(){const v=$('q').value.trim();if(!ADDR.test(v))return;const p=D.find(x=>x.address===v);if(p&&!p.live){sel=v;detail();$('det').scrollIntoView({behavior:'smooth'});return}
  if(D.some(x=>x.token&&x.token.address===v))return;live(v)}
 function rows(){const q=$('q').value.trim().toLowerCase(),dx=$('dex').value,tv=+$('tvl').value,hide=$('hide').checked;
- return D.filter(p=>(tab==='est'?p.net_apy_pct!=null:(p.young&&p.net_window_pct!=null)))
- .filter(p=>!fam||famOf(p.dex)===fam).filter(p=>!dx||p.dex===dx).filter(p=>(p.tvl_usd||0)>=tv).filter(p=>!hide||p.risk!=='HIGH')
+ return D.filter(p=>(tab==='est'?!p.young&&p.fee_apy_7d_pct!=null:(p.young&&p.il_7d_pct!=null)))
+ .filter(p=>!fam||famOf(p.dex)===fam).filter(p=>!dx||p.dex===dx).filter(p=>(p.tvl_usd||0)>=tv).filter(p=>!hide||!bad(p))
  .filter(p=>!q||p.name.toLowerCase().includes(q)||p.address.toLowerCase()===q||(p.token&&String(p.token.address).toLowerCase()===q))
- .sort((a,b)=>{const x=a[sortK],y=b[sortK];if(sortK==='risk'){const o={LOW:0,MED:1,HIGH:2};return sortD*((o[x]??3)-(o[y]??3))}
+ .sort((a,b)=>{const x=a[sortK],y=b[sortK];if((x==null)!==(y==null))return x==null?1:-1;if(sortK==='risk'){const o={LOW:0,MED:1,HIGH:2};return sortD*((o[x]??3)-(o[y]??3))}
   if(typeof x==='string')return sortD*x.localeCompare(y);return sortD*((x??-1e18)-(y??-1e18))})}
 function render(){if(tab==='lps')return renderLps();if(tab==='pnl')return renderPnl();if(tab==='pairs')return renderPairs();head();const R=rows();$('cnt').textContent=`${Math.min(R.length,lim)} of ${R.length} pools shown · click a row to open the pool's page`;
  $('more').hidden=R.length<=lim;$('tb').innerHTML=R.slice(0,lim).map((p,i)=>{const fee=`<span class="dex">${esc(lbl(p.dex))} · ${(p.swap_fee*100).toFixed(p.swap_fee<0.001?3:2)}%</span>`;
-  const c=tab==='est'?`<td>${fmtUsd(p.tvl_usd)}</td><td>${fmtUsd(p.volume_24h_usd)}</td><td class="p">${pct(p.fee_apy_7d_pct)}</td><td class="r">${pct(p.il_apy_pct)}</td><td class="b ${sgn(p.net_apy_pct)}">${pct(p.net_apy_pct)}</td>`
-   :`<td>${fmtUsd(p.tvl_usd)}</td><td>${fmtUsd(p.volume_24h_usd)}</td><td>${p.window_days<1?(p.window_days*24).toFixed(0)+' h':p.window_days.toFixed(1)+' d'}</td><td class="r">${pct(p.il_7d_pct)}</td><td class="b ${sgn(p.net_window_pct)}">${pct(p.net_window_pct)}</td><td class="${sgn(p.net_per_day_pct)}">${pct(p.net_per_day_pct)}</td>`;
+  const c=tab==='est'?`<td>${fmtUsd(p.tvl_usd)}</td><td>${fmtUsd(p.volume_24h_usd)}</td><td class="p">${pct(p.fee_apy_7d_pct)}</td><td class="r">${pct(p.il_apy_pct)}</td><td class="b ${sgn(p.net_apy_pct)}"${p.nonet?` title="${esc(p.nonet)}"`:''}>${pct(p.net_apy_pct)}</td><td class="${sgn(p.dep)}">${pct(p.dep)}</td>`
+   :`<td>${fmtUsd(p.tvl_usd)}</td><td>${fmtUsd(p.volume_24h_usd)}</td><td>${p.window_days<1?(p.window_days*24).toFixed(0)+' h':p.window_days.toFixed(1)+' d'}</td><td class="r">${pct(p.il_7d_pct)}</td><td class="b ${sgn(p.net_window_pct)}">${pct(p.net_window_pct)}</td><td class="${sgn(p.net_per_day_pct)}">${pct(p.net_per_day_pct)}</td><td class="${sgn(p.dep)}">${pct(p.dep)}</td>`;
   return `<tr data-a="${p.address}" class="${sel===p.address?'sel':''}"><td class="m">${i+1}</td><td><b>${esc(p.name)}</b></td><td>${fee}</td>${c}<td><span class="risk ${p.risk||'UNKNOWN'}">${p.risk||'?'}</span></td></tr>`}).join('');
  document.querySelectorAll('#tb tr').forEach(tr=>tr.onclick=()=>{location.href='/pool/'+tr.dataset.a})}
 function detail(){const p=D.find(x=>x.address===sel);if(!p)return;$('det').hidden=false;if(PM)poolHead(p);
@@ -231,26 +243,30 @@ function detail(){const p=D.find(x=>x.address===sel);if(!p)return;$('det').hidde
  const t=p.token||{};const r=(k,v,c='')=>`<div class="row"><span class="m">${k}</span><span class="${c}">${v}</span></div>`;
  $('dbody').innerHTML=r('Swap fee',`${(p.swap_fee*100).toFixed(3)}% · LPs keep ${(p.lp_share*100).toFixed(0)}%`)+(p.dlmm_fee_now?r('Fee right now (incl. volatility fee)',(p.dlmm_fee_now*100).toFixed(3)+'%'):'')
   +r('Fee source',esc(p.fee_source))+r('TVL',fmtUsd(p.tvl_usd))+r('Volume 24h / avg 7d',fmtUsd(p.volume_24h_usd)+' / '+fmtUsd(p.vol_avg_7d_usd))
-  +(p.insufficient_7d?r('7-day net','Insufficient 7-day data','a')+`<div class="note">CoinGecko has no daily candle for some of the last 7 days, so the 8 latest candles span ${p.window_days!=null?Math.round(p.window_days)+' days':'a different window'}. No 7-day fee, IL or net figure is shown, and the pool is left out of the 7-day ranking.</div>`:'')+r('Fee APY 24h / 7d',pct(p.fee_apy_pct)+' / '+pct(p.fee_apy_7d_pct),'p')+r('Pair price move ('+esc(p.window||'')+')',p.price_ratio_7d==null?'–':((p.price_ratio_7d-1)*100).toFixed(1)+'%')
-  +r('Impermanent loss over window',pct(p.il_7d_pct,2),'r')+r('Pool created',p.pool_created_at?p.pool_created_at.slice(0,16).replace('T',' ')+' UTC':'–')
+  +(p.insufficient_7d?r('7-day net','Insufficient 7-day data','a')+`<div class="note">CoinGecko has no daily candle for the first of the last 7 days (no trades), so the candles cover only ${p.window_days!=null?p.window_days.toFixed(1)+' days':'a part of them'}. No 7-day fee, IL or net figure is shown, and the pool is left out of the 7-day ranking.</div>`:'')+r('Fee APY 24h / 7d',pct(p.fee_apy_pct)+' / '+pct(p.fee_apy_7d_pct),'p')+(CONC[p.dex]?r('Of which a full-range deposit gets',p.ffr==null?'not measured':pct(p.ffr)+' a year'):'')+r('Pair price move ('+esc(p.window||'')+')',p.price_ratio_7d==null?'–':((p.price_ratio_7d-1)*100).toFixed(1)+'%')
+  +r('Impermanent loss over window',pct(p.il_7d_pct,2),'r')+r('Pool created',p.pool_created_at?esc(p.pool_created_at.slice(0,16).replace('T',' '))+' UTC':'–')
   +r('Token',t.symbol?`${esc(t.symbol)} · ${t.holders?Number(t.holders).toLocaleString()+' holders':''} · top 10 ${t.top10_pct==null?'?':t.top10_pct.toFixed(0)+'%'}`:'–')
-  +r('Mint / freeze authority',`${esc(t.mint_authority||'?')} / ${esc(t.freeze_authority||'?')}`,(t.mint_authority==='yes'||t.freeze_authority==='yes')?'r':'g')
+  +r('Mint / freeze authority',`${esc(t.mint_authority||'?')} / ${esc(t.freeze_authority||'?')}`,(t.mint_authority==='yes'||t.freeze_authority==='yes')?'r':(t.mint_authority==='no'&&t.freeze_authority==='no')?'g':'a')
   +`<div class="row"><span class="m">Risk</span><span class="risk ${p.risk||'UNKNOWN'}">${p.risk||'?'}</span></div>`+(p.risk_reasons&&p.risk_reasons.length?`<ul class="why">${p.risk_reasons.map(w=>`<li>${esc(w)}</li>`).join('')}</ul>`:'');
  poolLps(p);pairCard(p);extras();calc()}
 function calc(){const p=D.find(x=>x.address===sel);if(!p)return;if(p.insufficient_7d){$('calc').innerHTML='<div class="note">Insufficient 7-day data for this pool: no projection. The 30-day chart and range simulator below use live data.</div>';return}const A=+$('amt').value||0;const r=(k,v,c='')=>`<div class="row"><span>${k}</span><span class="${c}">${v}</span></div>`;const u=x=>(x<0?'-$':'$')+Math.abs(x).toFixed(2);
- if(p.net_apy_pct!=null){const fd=A*p.fee_apy_7d_pct/36500,ild=A*p.il_apy_pct/36500;
-  $('calc').innerHTML=r('Fees / day',u(fd),'g')+r('Impermanent loss / day',u(ild),'r')+r('Net / day','<b>'+u(fd+ild)+'</b>',sgn(fd+ild))+r('Net over 30 days','<b>'+u((fd+ild)*30)+'</b>',sgn(fd+ild))+`<div class="note">If the last 7 days repeat. Full-range position, pool-average fees.</div>`}
- else{const n=A*p.net_window_pct/100;$('calc').innerHTML=r('Net since launch','<b>'+u(n)+'</b>',sgn(n))+r('Of which IL',u(A*p.il_7d_pct/100),'r')+r('Net / day at that pace',u(A*p.net_per_day_pct/100),sgn(p.net_per_day_pct))+`<div class="note">New pool: hours of history only. Not annualised on purpose.</div>`}}
+ const N='<div class="note">Not a profit: if the token falls, your deposit falls too.',$A='$'+A.toLocaleString();
+ const end=p.dep==null?'':r(`Your ${$A} ${p.young?'since launch':'after the last '+Math.round(p.window_days)+' days'}, fees included, priced in ${esc(qsym(p))}`,'<b>'+u(A*(1+p.dep/100))+'</b>',sgn(p.dep));
+ if(p.nonet){$('calc').innerHTML=r('Fee APY, pool average',pct(p.fee_apy_7d_pct),'p')+`<div class="note">${esc(p.nonet)}.${p.dex==='meteora'?'':' Use the range simulator below.'}</div>`}
+ else if(p.net_apy_pct!=null){const fd=A*p.ffr/36500,ild=A*p.il_apy_pct/36500;
+  $('calc').innerHTML=end+r('Fees / day',u(fd),'g')+r('Impermanent loss / day',u(ild),'r')+r('Better or worse than just holding, per day','<b>'+u(fd+ild)+'</b>',sgn(fd+ild))+N+` Full-range position, last 7 days; past days are not a forecast.${/^(USD|USDC|USDT)$/i.test(qsym(p))?'':` A move of ${esc(qsym(p))} in dollars comes on top.`}</div>`}
+ else if(p.net_window_pct!=null){const n=A*p.net_window_pct/100;$('calc').innerHTML=end+r('Better or worse than just holding, since launch','<b>'+u(n)+'</b>',sgn(n))+r('Of which impermanent loss',u(A*p.il_7d_pct/100),'r')+N+' New pool with little history.</div>'}
+ else $('calc').innerHTML='<div class="note">No fee or price history for this pool.</div>'}
 const pairKey=p=>p.base&&p.quote?[p.base,p.quote].sort().join('|'):p.name.replace(/\s+[\d.]+%$/,'').split(' / ').map(x=>x.trim().toUpperCase()).sort().join('|');
 const pairName=p=>p.name.replace(/\s+[\d.]+%$/,'');
-function pairCard(p){const k=pairKey(p),mt=+$('tvl').value,h=$('hide').checked,A=D.filter(x=>pairKey(x)===k&&x.net_apy_pct!=null&&(x.address===p.address||((x.tvl_usd||0)>=mt&&!(h&&x.risk==='HIGH')))).sort((a,b)=>b.net_apy_pct-a.net_apy_pct),P=A.slice(0,12);if(!P.includes(p)&&A.includes(p))P.push(p);
+function pairCard(p){const k=pairKey(p),mt=+$('tvl').value,h=$('hide').checked,A=D.filter(x=>pairKey(x)===k&&x.net_apy_pct!=null&&(x.address===p.address||((x.tvl_usd||0)>=mt&&!(h&&bad(x))))).sort((a,b)=>b.net_apy_pct-a.net_apy_pct),P=A.slice(0,12);if(!P.includes(p)&&A.includes(p))P.push(p);
  if(P.length<2){$('pair').hidden=true;return}$('pair').hidden=false;
- $('pairb').innerHTML=`<div class="tw"><table class="lpt"><thead><tr><th>Pool</th><th>DEX</th><th>Fee</th><th>TVL</th><th>Fee APY 7d</th><th>IL (ann.)</th><th>Net APY</th><th>Risk</th></tr></thead><tbody>${P.map((x,i)=>`<tr class="w${x.address===p.address?' sel':''}" data-a="${x.address}"><td><b>${esc(x.name)}</b>${i===0?' <span class="tag">best net</span>':''}</td><td><span class="dex">${esc(lbl(x.dex))}</span></td><td>${(x.swap_fee*100).toFixed(3)}%</td><td>${fmtUsd(x.tvl_usd)}</td><td class="p">${pct(x.fee_apy_7d_pct)}</td><td class="r">${pct(x.il_apy_pct)}</td><td class="b ${sgn(x.net_apy_pct)}">${pct(x.net_apy_pct)}</td><td><span class="risk ${x.risk||'UNKNOWN'}">${x.risk||'?'}</span></td></tr>`).join('')}</tbody></table></div><div class="note">Same two tokens, same 7 days: the pools differ only by DEX, fee tier and who else is in them. IL is the same for every full-range position; the fees are not. Filters above apply (TVL, high risk)${A.length>P.length?`; ${A.length-P.length} more pools of this pair not shown`:''}.</div>`;
+ $('pairb').innerHTML=`<div class="tw"><table class="lpt"><thead><tr><th>Pool</th><th>DEX</th><th>Fee</th><th>TVL</th><th>Fee APY 7d</th><th>IL (yr)</th><th>Fees − IL, vs holding (yr)</th><th>Risk</th></tr></thead><tbody>${P.map((x,i)=>`<tr class="w${x.address===p.address?' sel':''}" data-a="${x.address}"><td><b>${esc(x.name)}</b>${i===0?' <span class="tag">best vs holding</span>':''}</td><td><span class="dex">${esc(lbl(x.dex))}</span></td><td>${(x.swap_fee*100).toFixed(3)}%</td><td>${fmtUsd(x.tvl_usd)}</td><td class="p">${pct(x.fee_apy_7d_pct)}</td><td class="r">${pct(x.il_apy_pct)}</td><td class="b ${sgn(x.net_apy_pct)}">${pct(x.net_apy_pct)}</td><td><span class="risk ${x.risk||'UNKNOWN'}">${x.risk||'?'}</span></td></tr>`).join('')}</tbody></table></div><div class="note">Same two tokens, same 7 days: the pools differ only by DEX, fee tier and who else is in them. IL is the same for every full-range position; the fees are not. Meteora DLMM pools have no full-range figure and are not compared. Filters above apply (TVL, risk)${A.length>P.length?`; ${A.length-P.length} more pools of this pair not shown`:''}.</div>`;
  $('pairb').querySelectorAll('tr.w').forEach(tr=>tr.onclick=()=>{location.href='/pool/'+tr.dataset.a})}
 function pairRows(){const mt=+$('tvl').value,h=$('hide').checked,q=$('q').value.trim().toLowerCase(),G={};
- B().filter(p=>p.net_apy_pct!=null&&(p.tvl_usd||0)>=mt&&!(h&&p.risk==='HIGH')).forEach(p=>(G[pairKey(p)]=G[pairKey(p)]||[]).push(p));
+ B().filter(p=>p.net_apy_pct!=null&&(p.tvl_usd||0)>=mt&&!(h&&bad(p))).forEach(p=>(G[pairKey(p)]=G[pairKey(p)]||[]).push(p));
  return Object.values(G).filter(P=>P.length>1&&(!q||P[0].name.toLowerCase().includes(q))).map(P=>{P.sort((a,b)=>b.net_apy_pct-a.net_apy_pct);return {P,tvl:P.reduce((s,x)=>s+(x.tvl_usd||0),0),gap:P[0].net_apy_pct-P[P.length-1].net_apy_pct}}).sort((a,b)=>b.tvl-a.tvl)}
-function renderPairs(){const R=pairRows();$('hd').innerHTML=['Pair','Pools','Total TVL','Best place to LP','Best net APY','Worst net APY','Gap'].map(x=>`<th>${x}</th>`).join('');
+function renderPairs(){const R=pairRows();$('hd').innerHTML=['Pair','Pools','Total TVL','Best full-range result','Best vs holding (yr)','Worst vs holding (yr)','Gap'].map(x=>`<th>${x}</th>`).join('');
  $('tb').innerHTML=R.slice(0,lim).map(({P,tvl,gap})=>{const b=P[0],w=P[P.length-1];return `<tr data-a="${b.address}"><td><b>${esc(pairName(b))}</b></td><td>${P.length}</td><td>${fmtUsd(tvl)}</td><td><span class="dex">${esc(lbl(b.dex))}</span> ${(b.swap_fee*100).toFixed(3)}%</td><td class="b ${sgn(b.net_apy_pct)}">${pct(b.net_apy_pct)}</td><td class="${sgn(w.net_apy_pct)}">${pct(w.net_apy_pct)} <span class="m">${esc(lbl(w.dex))}</span></td><td class="p">${pct(gap)}</td></tr>`}).join('');
  $('tb').querySelectorAll('tr').forEach(tr=>tr.onclick=()=>{location.href='/pool/'+tr.dataset.a});
  $('more').hidden=R.length<=lim;$('cnt').textContent=`${R.length} pairs listed on 2+ pools (7 days of history) · click a row to open the best pool`}
@@ -259,21 +275,21 @@ function extras(fresh){const a=sel,usd=+$('amt').value||1000,rg=$('rng').value;i
  if(!fresh)$('h30b').textContent='loading live history…';$('simout').textContent='simulating…';
  fetch(`/api/pool?address=${a}&usd=${usd}&range=${rg}`).then(r=>r.json()).then(j=>{if(sel!==a)return;XR={a,j};showH(j);showS(j)})
  .catch(()=>{$('h30b').textContent='history unavailable right now';$('simout').textContent='simulator unavailable right now'})}
-function showH(j){const H=(j.history||[]).filter(x=>x.net_pct!=null);if(H.length<3){$('h30b').textContent=j.error||j.history_error||'no daily history for this pool';return}
+function showH(j){$('h30t').textContent='Last 30 days · full-range LP who joined at the start';const H=(j.history||[]).filter(x=>x.net_pct!=null);if(H.length<3){$('h30b').textContent=(j.error||j.history_error||'no daily history for this pool')+'.';return}
  const W=760,Ht=220,pl=50,pr=10,pt=10,pb=24,ys=H.flatMap(x=>[x.fees_pct,x.il_pct,x.net_pct]),lo=Math.min(0,...ys),hi=Math.max(0,...ys),sp=(hi-lo)||1;
  const X=i=>pl+i*(W-pl-pr)/(H.length-1),Y=v=>pt+(hi-v)/sp*(Ht-pt-pb);
  const line=(k,c)=>`<polyline fill="none" stroke="${c}" stroke-width="2" points="${H.map((x,i)=>X(i).toFixed(1)+','+Y(x[k]).toFixed(1)).join(' ')}"/>`;
  const ticks=[lo,lo+sp/2,hi].map(v=>`<text x="${pl-6}" y="${Y(v)+4}" text-anchor="end" font-size="11" fill="#8b95a7">${v.toFixed(sp<2?2:1)}%</text><line x1="${pl}" x2="${W-pr}" y1="${Y(v)}" y2="${Y(v)}" stroke="#1f2937"/>`).join('');
  const d=t=>new Date(t*1000).toISOString().slice(5,10);
  const dots=H.map((x,i)=>`<circle cx="${X(i)}" cy="${Y(x.net_pct)}" r="7" fill="transparent"><title>${d(x.t)}: fees ${x.fees_pct.toFixed(2)}%, IL ${x.il_pct.toFixed(2)}%, net ${x.net_pct.toFixed(2)}%${x.fee_apy_pct!=null?' · fee APY that day '+x.fee_apy_pct.toFixed(1)+'%':''}</title></circle>`).join('');
- const last=H[H.length-1];
+ const last=H[H.length-1];$('h30t').textContent=`${Math.round((last.t-H[0].t)/86400)+1} days from ${d(H[0].t)} · full-range LP who joined at the start`;
  $('h30b').innerHTML=`<svg viewBox="0 0 ${W} ${Ht}" role="img" aria-label="30-day fees, impermanent loss and net">${ticks}<line x1="${pl}" x2="${W-pr}" y1="${Y(0)}" y2="${Y(0)}" stroke="#3a4766"/>${line('fees_pct','#34d399')}${line('il_pct','#f43f5e')}${line('net_pct','#a78bfa')}${dots}<text x="${pl}" y="${Ht-6}" font-size="11" fill="#8b95a7">${d(H[0].t)}</text><text x="${W-pr}" y="${Ht-6}" font-size="11" fill="#8b95a7" text-anchor="end">${d(last.t)} UTC</text></svg>
  <div class="lg"><span><i style="background:#34d399"></i>Fees earned ${last.fees_pct.toFixed(2)}%</span><span><i style="background:#f43f5e"></i>Impermanent loss ${last.il_pct.toFixed(2)}%</span><span><i style="background:#a78bfa"></i><b class="${sgn(last.net_pct)}">Net vs holding ${last.net_pct.toFixed(2)}%</b></span></div>
- <div class="note">Live from CoinGecko daily OHLCV, ${H.length} days. Daily fees use today's TVL. Hover the purple line for each day.</div>`}
+ <div class="note">Live from CoinGecko daily OHLCV, ${H.length} days with trades. ${j.full_range_fee_factor<1?`Fees are the ${(j.full_range_fee_factor*100).toFixed(1)}% of the pool average that a full-range deposit gets. `:''}Daily fees use today's TVL. Hover the purple line for each day.</div>`}
 function showS(j){const S=j.sim||{};if(S.error||!S.range){$('simout').textContent=(S.error||j.error||'no simulation')+'.';return}const u=x=>(x<0?'-$':'$')+Math.abs(x).toFixed(2),R=S.range,F=S.full_range;
  const row=(k,f,c)=>`<tr><td>${k}</td><td class="${c?c(R):''}">${f(R)}</td><td class="${c?c(F):''}">${f(F)}</td></tr>`;
- $('simout').innerHTML=`<table class="simt"><thead><tr><th>$${S.usd.toLocaleString()} for ${(S.hours/24).toFixed(0)} days</th><th>Range ±${S.range_pct}%</th><th>Full range</th></tr></thead><tbody>
- ${row('Time in range',x=>x.in_range_pct+'%')}${row('Fees earned',x=>u(x.fees_usd),()=>'g')}${row('Impermanent loss vs holding',x=>u(x.il_usd),()=>'r')}${row('<b>Net vs holding</b>',x=>'<b>'+u(x.net_usd)+'</b> ('+x.net_pct.toFixed(2)+'%)',x=>sgn(x.net_usd))}${row('Net APY',x=>pct(x.net_apy_pct),x=>sgn(x.net_apy_pct))}</tbody></table>
+ $('simout').innerHTML=`<table class="simt"><thead><tr><th>$${S.usd.toLocaleString()} for ${+(S.hours/24).toFixed(1)} days</th><th>Range ±${S.range_pct}%</th><th>Full range</th></tr></thead><tbody>
+ ${row('Time in range',x=>x.in_range_pct+'%')}${row('Fees earned',x=>u(x.fees_usd),()=>'g')}${row('Impermanent loss vs holding',x=>u(x.il_usd),()=>'r')}${row('<b>Net vs holding</b>',x=>'<b>'+u(x.net_usd)+'</b> ('+x.net_pct.toFixed(2)+'%)',x=>sgn(x.net_usd))}${row('Vs holding, annualised',x=>pct(x.net_apy_pct),x=>sgn(x.net_apy_pct))}</tbody></table>
  <div class="note">Price moved ${S.price_move_pct.toFixed(1)}% over the period. Replays real hourly volume and price from CoinGecko; your share of fees = your liquidity ÷ (the pool's active liquidity read on Solana now + yours), while the price is in your range. The pool's liquidity is held at today's level.</div>`}
 const PM=(location.pathname.match(/^\/pool\/([1-9A-HJ-NP-Za-km-z]{32,44})\/?$/)||[])[1]||null;
 const WM=(location.pathname.match(/^\/wallet\/([1-9A-HJ-NP-Za-km-z]{32,44})\/?$/)||[])[1]||null;
@@ -284,39 +300,35 @@ function poolHead(p){document.title=p.name+' · NetYield';const t=(k,v,c='')=>`<
  $('ph').innerHTML=`<a href="/">← All pools</a><div class="t">${esc(p.name)} <span class="dex">${esc(lbl(p.dex))}</span> <span class="risk ${p.risk||'UNKNOWN'}">${p.risk||'?'}</span>${p.live?' <span class="tag">live</span>':''}</div>
  <div class="addr">${esc(p.address)}</div>
  <div class="links"><a href="https://www.geckoterminal.com/solana/pools/${p.address}" target="_blank" rel="noopener">GeckoTerminal ↗</a><a href="https://solscan.io/account/${p.address}" target="_blank" rel="noopener">Solscan ↗</a>${p.base?`<a href="https://solscan.io/token/${p.base}" target="_blank" rel="noopener">Base token ↗</a>`:''}${p.quote?`<a href="https://solscan.io/token/${p.quote}" target="_blank" rel="noopener">Quote token ↗</a>`:''}<a href="#" id="cpa">Copy address</a></div>
- <div class="tiles">${t(p.net_apy_pct!=null||p.insufficient_7d?'Net APY (7d)':'Net (new pool)',net,sgn(p.net_apy_pct!=null?p.net_apy_pct:p.net_per_day_pct))}${t('Fee APY 7d',pct(p.fee_apy_7d_pct),'p')}${t('IL over window',pct(p.il_7d_pct,2),'r')}${t('TVL',fmtUsd(p.tvl_usd))}${t('Volume 24h',fmtUsd(p.volume_24h_usd))}${t('Swap fee',p.swap_fee==null?'–':(p.swap_fee*100).toFixed(3)+'%')}</div>`;
+ <div class="tiles">${t(p.net_per_day_pct!=null&&p.net_apy_pct==null?'Fees − IL, vs holding (new pool)':'Fees − IL, vs holding (yr)',net,sgn(p.net_apy_pct!=null?p.net_apy_pct:p.net_per_day_pct))}${t('Fee APY 7d',pct(p.fee_apy_7d_pct),'p')}${t('IL over window',pct(p.il_7d_pct,2),'r')}${t('Deposit over the window, in '+esc(qsym(p)),pct(p.dep),sgn(p.dep))}${t('TVL',fmtUsd(p.tvl_usd))}${t('Volume 24h',fmtUsd(p.volume_24h_usd))}${t('Swap fee',p.swap_fee==null?'–':(p.swap_fee*100).toFixed(3)+'%')}</div>`;
  $('cpa').onclick=e=>{e.preventDefault();navigator.clipboard&&navigator.clipboard.writeText(p.address);e.target.textContent='Copied'}}
 function walletHead(a,w){document.title='Wallet '+a.slice(0,4)+'…'+a.slice(-4)+' · NetYield';const t=(k,v,c='')=>`<div class="card"><h3>${k}</h3><div class="v ${c}" style="font-size:20px">${v}</div></div>`;
  const P=(w&&w.pools)||[],tot=P.reduce((x,p)=>x+(p.usd||0),0),inr=P.filter(p=>p.in_range),known=P.filter(p=>p.in_range!=null);
- let wv=0,wn=0,day=0;P.forEach(p=>{const q=D.find(x=>x.address===p.pool);if(q&&q.net_apy_pct!=null&&p.usd){wv+=p.usd;wn+=p.usd*q.net_apy_pct;day+=p.usd*q.net_apy_pct/36500}});
+ let wv=0,wn=0,day=0;P.forEach(p=>{const q=D.find(x=>x.address===p.pool);if(q&&q.net_apy_pct!=null&&p.usd&&p.in_range!==false){wv+=p.usd;wn+=p.usd*q.net_apy_pct;day+=p.usd*q.net_apy_pct/36500}});
  const dx={};P.forEach(p=>{const f=famOf(p.dex||'');dx[f]=(dx[f]||0)+(p.usd||0)});const fam=k=>(FAMS.find(f=>f[0]===k)||[0,k])[1];
  $('ph').innerHTML=`<a href="/">← All pools</a><div class="t">Wallet ${w&&w.kind==='program'?'<span class="tag">program account</span>':''}${w&&w.live?' <span class="tag">live, all DEXes</span>':w?' <span class="tag">from the 300 largest pools, loading live…</span>':''}</div>
  <div class="addr">${esc(a)}</div>
  <div class="links"><a href="https://solscan.io/account/${a}" target="_blank" rel="noopener">Solscan ↗</a><a href="https://jup.ag/portfolio/${a}" target="_blank" rel="noopener">Portfolio on Jupiter ↗</a><a href="#" id="cpa">Copy address</a></div>
- <div class="tiles">${t('LP value',fmtUsd(tot))}${t('Pools',P.length)}${t('In range',known.length?`${inr.length} of ${known.length}`:'–')}${t('Value-weighted net APY',wv?pct(wn/wv):'–',sgn(wv?wn:null))}${t('Net / day at pool average',wv?(day<0?'-$':'$')+Math.abs(day).toFixed(0):'–',sgn(wv?day:null))}${t('By DEX',Object.entries(dx).sort((x,y)=>y[1]-x[1]).slice(0,2).map(([k,v])=>`${fam(k)} ${tot?Math.round(v/tot*100):0}%`).join(' · ')||'–')}</div>
- <div class="note">Net / day assumes each position earns its pool's 7-day average (full range). Concentrated positions earn and lose more.</div>`;
+ <div class="tiles">${t('LP value',fmtUsd(tot))}${t('Pools',P.length)}${t('In range',known.length?`${inr.length} of ${known.length}`:'–')}${t('Pools, vs holding (yr)',wv?pct(wn/wv):'–',sgn(wv?wn:null))}${t('Per day, vs holding',wv?(day<0?'-$':'$')+Math.abs(day).toFixed(0):'–',sgn(wv?day:null))}${t('By DEX',Object.entries(dx).sort((x,y)=>y[1]-x[1]).slice(0,2).map(([k,v])=>`${fam(k)} ${tot?Math.round(v/tot*100):0}%`).join(' · ')||'–')}</div>
+ <div class="note">The two comparisons with holding assume full-range positions over the last 7 days; positions out of range and pools without a full-range figure are left out. They are not a profit: see the PnL below.</div>`;
  $('cpa').onclick=e=>{e.preventDefault();navigator.clipboard&&navigator.clipboard.writeText(a);e.target.textContent='Copied'}}
 function walletPage(){if(!WM)return;$('ph').innerHTML='<a href="/">← All pools</a><div class="note">Reading this wallet live from Solana and CoinGecko… (up to ~15 s)</div>';if(W&&W[WM])wallet(WM);pnlCard(WM);live(WM)}
 function poolPage(){if(!PM)return;sel=PM;if(D.some(x=>x.address===PM))detail();else{$('ph').innerHTML='<div class="note">Reading this pool live from Solana and CoinGecko…</div>';live(PM)}}
-const EXAMPLE='3nMFwZXwY1s1M5s8vYAHqd4wGs4iSxXE4LRoUMMYqEgF';
-// The card keeps the 8 Dec 2026 scan (the week SOL fell 17%): a fixed, dated example. The pool detail it opens is today's data.
-const EX_SNAP={date:'8 Dec 2026',name:'SOL / USDT 0.01%',dex:'raydium-clmm',fee:16.58,net:-0.13,il:-0.44,move:-17};
-function example(){const p=D.find(x=>x.address===EXAMPLE);const e=$('ex');e.hidden=false;const S=EX_SNAP;
- e.innerHTML=`<div><h3>Why net matters · ${esc(S.name)} on ${esc(lbl(S.dex))}</h3><div class="s">Scan of ${S.date}: same pool, same 7 days (SOL moved ${S.move}% against USDT).${p&&p.net_window_pct!=null?` Today: fee APY ${pct(p.fee_apy_7d_pct,1)}, net ${pct(p.net_window_pct,2)}.`:''} Click to open it.</div></div>
- <div><div class="s">Fee APY (7 days, annualised)</div><div class="big p">${S.fee.toFixed(2)}%</div></div><div class="arrow">→</div>
- <div><div class="s">What an LP actually got vs just holding, that week</div><div class="big r">${S.net.toFixed(2)}%</div></div>
- <div><div class="s">Impermanent loss over the week</div><div class="big r">${S.il.toFixed(2)}%</div></div>`;
- e.onclick=()=>{location.href='/pool/'+EXAMPLE}}
-function kpis(){const D=B(),E=D.filter(p=>p.net_apy_pct!=null&&p.risk!=='HIGH'),f=E.map(p=>p.fee_apy_7d_pct).sort((a,b)=>a-b);
- $('k1').textContent=D.length.toLocaleString();$('k1s').textContent=`${D.filter(p=>p.net_apy_pct!=null).length} with 7 days · ${D.filter(p=>p.young).length} new · ${D.filter(p=>p.insufficient_7d).length} with gaps (not ranked) · ${D.filter(p=>p.risk==='HIGH').length} high risk`;
- $('k2').textContent=f.length?pct(f[Math.floor(f.length/2)],0):'–';$('k3').textContent=E.filter(p=>p.net_apy_pct>0).length;$('k3s').textContent=`of ${E.length} pools not high risk, 7 days`;
- const pos=E.filter(p=>p.fee_apy_7d_pct>0);$('k4').textContent=pos.length?Math.round(100*pos.filter(p=>-p.il_apy_pct>p.fee_apy_7d_pct/2).length/pos.length)+'%':'–'}
-fetch('/scan.json').then(r=>r.json()).then(j=>{D=j.pools;if(BADP){$('lk').textContent='That is not a valid Solana address. Showing all pools instead.';$('lk').style.color='var(--amb)'}$('upd').textContent='Scan '+j.generated_at.replace('T',' ').slice(0,16)+' UTC · '+(j.provenance||'');
+// The card: the largest pool of this scan where the fee APY looks good and the deposit still lost value.
+function example(){const e=$('ex'),p=D.filter(p=>p.net_apy_pct!=null&&!bad(p)&&!CONC[p.dex]&&p.ffr>=30&&p.dep<-3).sort((a,b)=>b.tvl_usd-a.tvl_usd)[0];e.hidden=!p;if(!p)return;
+ const c=(k,v,x)=>`<div><div class="s">${k}</div><div class="big ${x}">${v}</div></div>`;
+ e.innerHTML=`<div><h3>A high fee APY is not a gain · ${esc(p.name)} on ${esc(lbl(p.dex))}</h3><div class="s">This scan, last ${Math.round(p.window_days)} days, full-range deposit. Click to open the pool.</div></div>${c('Fee APY',pct(p.ffr),'p')}<div class="arrow">→</div>${c('Token price in '+esc(qsym(p)),pct((p.price_ratio_7d-1)*100),sgn(p.price_ratio_7d-1))}${c('What the deposit became, fees included',pct(p.dep),sgn(p.dep))}${c('Compared with just holding',pct(p.net_window_pct),sgn(p.net_window_pct))}`;
+ e.onclick=()=>{location.href='/pool/'+p.address}}
+function kpis(){const D=B(),E=D.filter(p=>p.net_apy_pct!=null&&!bad(p)),f=E.map(p=>p.ffr).sort((a,b)=>a-b);
+ $('k1').textContent=D.length.toLocaleString();$('k1s').textContent=`${D.filter(p=>!p.young&&p.fee_apy_7d_pct!=null).length} with 7 days · ${D.filter(p=>p.young).length} new · ${D.filter(p=>p.insufficient_7d).length} with gaps (not ranked) · ${D.filter(p=>p.risk==='HIGH').length} high risk`;
+ $('k2').textContent=f.length?pct(f[Math.floor(f.length/2)],0):'–';$('k3').textContent=E.filter(p=>p.net_apy_pct>0).length;$('k3s').textContent=`of ${E.length} pools with a full-range figure, not high risk`;
+ const pos=E.filter(p=>p.ffr>0);$('k4').textContent=pos.length?Math.round(100*pos.filter(p=>-p.il_apy_pct>p.ffr/2).length/pos.length)+'%':'–'}
+fetch('/scan.json').then(r=>r.json()).then(j=>{D=j.pools.filter(p=>isAddr(p.address)).map(norm);if(BADP){$('lk').textContent='That is not a valid Solana address. Showing all pools instead.';$('lk').style.color='var(--amb)'}{const old=(Date.now()-Date.parse(j.generated_at))/36e5;$('upd').textContent='Scan '+j.generated_at.replace('T',' ').slice(0,16)+' UTC · '+(old>24?'OLD DATA, '+Math.round(old)+' hours':j.provenance||'');if(old>24)$('upd').className='r b'}
  dexbar();opts();kpis();example();render();
  {const h=location.hash.match(/^#p=(\w+)/);if(h&&D.some(x=>x.address===h[1])){sel=h[1];detail();setTimeout(()=>$('det').scrollIntoView(),50)}}
  poolPage();
- fetch('/pnl.json').then(r=>r.ok?r.json():null).then(j=>{PL=j;if(tab==='pnl')render()}).catch(()=>{});
- fetch('/lps.json').then(r=>r.ok?r.json():null).then(j=>{if(PM&&D.some(x=>x.address===PM&&!x.live)&&!(j&&j.pools[PM]))live(PM);if(!j){walletPage();return}Object.assign(L,j.pools);W=j.wallets;EV=Object.assign(j.events||{},EV);if(tab==='lps')render();if(sel)detail();walletPage();const m=location.hash.match(/^#w=(\w+)/);if(m)wallet(m[1])}).catch(()=>{})})
+ fetch('/pnl.json').then(r=>r.ok?r.json():null).then(j=>{if(j)j.wallets=j.wallets.filter(w=>isAddr(w.a));PL=j;if(tab==='pnl')render()}).catch(()=>{});
+ fetch('/lps.json').then(r=>r.ok?r.json():null).then(j=>{if(PM&&D.some(x=>x.address===PM&&!x.live)&&!(j&&j.pools[PM]))live(PM);if(!j){walletPage();return}for(const [k,r] of Object.entries(j.pools))if(isAddr(k)){r.lps=r.lps.filter(l=>isAddr(l.wallet));L[k]=r}W=Object.fromEntries(Object.entries(j.wallets).filter(([k])=>isAddr(k)));EV=Object.assign(j.events||{},EV);if(tab==='lps')render();if(sel)detail();walletPage();const m=location.hash.match(/^#w=(\w+)/);if(m)wallet(m[1])}).catch(()=>{})})
  .catch(e=>{$('upd').textContent='could not load scan.json';});
 $('simgo').onclick=()=>extras(true);
 document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.remove('on'));t.classList.add('on');tab=t.dataset.t;lim=200;$('dex').disabled=$('tvl').disabled=$('hide').disabled=tab==='lps'||tab==='pnl';sortK=tab==='est'?'net_apy_pct':'net_per_day_pct';sortD=-1;render()});

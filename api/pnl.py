@@ -1,40 +1,14 @@
-"""Vercel Python function: GET /api/pnl?address=<wallet>[&closed=1] -> PnL of its open LP positions from its own transactions (JSON).
+"""Vercel Python function: GET /api/pnl?address=<wallet>[&closed=1] -> PnL of its LP positions from its own transactions (JSON).
 
 Needs the project environment variables COINGECKO_API_KEY and HELIUS_RPC_URL (a Helius mainnet URL; getProgramAccounts
-and DAS are used). Read-only. Responses are cached by Vercel's CDN for 5 minutes per address.
+and DAS are used). Read-only. Request rules, error texts and the 5-minute CDN cache: netyield/web.py.
 """
-import json, os, re, sys
-from http.server import BaseHTTPRequestHandler
-from urllib.parse import urlparse, parse_qs
+import os, sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from netyield.pnl import wallet_pnl, wallet_closed  # noqa: E402
-
-ADDR = re.compile(r"^[1-9A-HJ-NP-Za-km-z]{32,44}$")
-
-
-def _safe(e):
-    """Error text for the client, with any URL (an RPC URL can carry a key) removed."""
-    import re
-    return re.sub(r"https?://\S+", "[url]", str(e))[:200]
+from netyield.web import make_handler  # noqa: E402
 
 
-class handler(BaseHTTPRequestHandler):
-    def do_GET(self):
-        q = parse_qs(urlparse(self.path).query)
-        address = (q.get("address") or [""])[0].strip()
-        if not ADDR.match(address):
-            return self.send(400, {"error": "address must be a Solana address"}, cache=False)
-        try:
-            res = (wallet_closed if (q.get("closed") or [""])[0] == "1" else wallet_pnl)(address)
-        except Exception as e:  # report, never crash
-            return self.send(502, {"error": "pnl failed: " + _safe(e)}, cache=False)
-        self.send(200 if "error" not in res else 404, res, cache="error" not in res)
-
-    def send(self, code, body, cache=True):
-        data = json.dumps(body, separators=(",", ":")).encode()
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Cache-Control", "public, s-maxage=300, stale-while-revalidate=60" if cache else "no-store")
-        self.end_headers()
-        self.wfile.write(data)
+class handler(make_handler("pnl", lambda p: (wallet_closed if p.get("closed") else wallet_pnl)(p["address"]))):  # Vercel looks for a class named handler in this file
+    pass

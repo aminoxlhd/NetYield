@@ -10,12 +10,14 @@ Read-only. Used by the Vercel function api/lookup.py and by `python -m netyield.
 import hashlib, json, struct, sys, time
 from concurrent.futures import ThreadPoolExecutor
 
-from .cg import CoinGecko
+from .cg import live_client, NotFound
+from .depth import full_range_factors
 from .fees import ORCA, RAY_CLMM, RAY_AMM_V4, RAY_CPMM, DLMM, PUMPSWAP, DAMM_V2, b58encode, pool_fees
-from .lps import Rpc, positions, clmm_value, u128, SYSTEM, dlmm_parse, dlmm_values
+from .lps import live_rpc, raydium_lp_supply, positions, clmm_value, u128, SYSTEM, dlmm_parse, dlmm_values
 from .scan import pool_row, apply_fee, add_history, add_risk
 from .unclaimed import clmm_unclaimed, dlmm_unclaimed, array_start, tick_array_seed, ORCA_TICKS, RAY_TICKS
 
+MAX_ANALYSED = 12  # pools of one wallet that get fee, history and risk (4 CoinGecko calls each)
 DEX_PROGRAMS = {ORCA, RAY_CLMM, RAY_AMM_V4, RAY_CPMM, DLMM, PUMPSWAP, DAMM_V2}
 TOKEN = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
 TOKEN_2022 = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
@@ -70,7 +72,7 @@ def cg_pools(cg, addresses):
         chunk = addresses[i:i + 30]
         try:
             rows = cg.get("/networks/solana/pools/multi/" + ",".join(chunk), include="dex").get("data") or []
-        except Exception:
+        except NotFound:  # the only answer that means "not tracked"; a refused key or an outage must not look like it
             continue
         for r in rows:
             p = pool_row(r)
@@ -95,6 +97,9 @@ def analyse_pools(cg, rpc, pools):
     fees = pool_fees([p["address"] for p in pools], rpc=rpc, mcap_lamports=mcap)
     for p in pools:
         apply_fee(p, fees)
+    factors = full_range_factors([p["address"] for p in pools], rpc)
+    for p in pools:
+        p["full_range_fee_factor"] = factors.get(p["address"])
 
     def one(p):
         if p["swap_fee"] is not None:
@@ -142,8 +147,8 @@ def lookup_pool(address, cg, rpc, account=None):
         lps = sorted(merged.values(), key=lambda m: -m["share"])
         for m in lps:
             m["share"], m["usd"] = round(m["share"], 6), round(m["usd"], 2)
-    except Exception as e:
-        lps = [{"error": f"LP wallets unavailable: {str(e)[:120]}"}]
+    except Exception:
+        lps = [{"error": "LP wallets could not be read"}]
     return {"type": "pool", "address": address, "pool": p, "lps": lps, "positions": n_pos, "burned_share": burned,
             "events": events_for(cg, address)}
 
@@ -203,16 +208,15 @@ def lookup_wallet(address, cg, rpc, analyse=True):
         if struct.unpack_from("<I", md, 0)[0] != 1:
             continue
         auth = b58encode(md[4:36])
-        supply = struct.unpack_from("<Q", md, 36)[0]
         if auth == RAY_AMM_V4_AUTH:
-            lp_tok.append((t, RAY_AMM_V4, 464, supply))
+            lp_tok.append((t, RAY_AMM_V4, 464, None))
         elif auth == RAY_CPMM_AUTH:
-            lp_tok.append((t, RAY_CPMM, 136, supply))
+            lp_tok.append((t, RAY_CPMM, 136, None))
         else:
-            pump_auth[auth] = (t, supply)
+            pump_auth[auth] = t
     if pump_auth:  # a PumpSwap LP mint's authority is the pool itself
         a2 = rpc.accounts(list(pump_auth))
-        for auth, (t, supply) in pump_auth.items():
+        for auth, t in pump_auth.items():
             if auth in a2 and a2[auth][0] == PUMPSWAP and b58encode(a2[auth][1][107:139]) == t["mint"]:
                 lp_tok.append((t, PUMPSWAP, auth, struct.unpack_from("<Q", a2[auth][1], 203)[0]))
     lp_pools = {}
@@ -238,21 +242,29 @@ def lookup_wallet(address, cg, rpc, analyse=True):
         tick_accs = rpc.accounts(list(set(tick_pda.values()))) if tick_pda else {}
     except Exception:
         tick_accs = {}
+    vault_keys = {}
+    for pool, prog, *_ in nft_pos:
+        if pool in paccs and prog in (ORCA, RAY_CLMM):
+            pd = paccs[pool][1]
+            vault_keys[pool] = tuple(b58encode(x) for x in ((pd[133:165], pd[213:245]) if prog == ORCA
+                                                            else (pd[137:169], pd[169:201])))
+    bals = rpc.accounts(list({k for pair in vault_keys.values() for k in pair})) if vault_keys else {}
+    damm_total = {}  # pool liquidity of a DAMM v2 pool, read once per pool
     for pool, prog, liq, tl, tu, pos_d in nft_pos:
         if not liq or pool not in paccs:
             continue
         pd = paccs[pool][1]
         if prog == DAMM_V2:
-            total = sum(u128(d, 112) + u128(d, 128) + u128(d, 144) for _, d in
-                        rpc.gpa(DAMM_V2, 8, pool, {"offset": 40, "length": 160}))
+            if pool not in damm_total:
+                damm_total[pool] = sum(u128(d, 112) + u128(d, 128) + u128(d, 144) for _, d in
+                                       rpc.gpa(DAMM_V2, 8, pool, {"offset": 40, "length": 160}))
+            total = damm_total[pool]
             rows.append({"pool": pool, "share": liq / total if total else None, "in_range": True})
             continue
         s = u128(pd, 65 if prog == ORCA else 253) / 2 ** 64
         v, inr = clmm_value(liq, tl, tu, s)
-        va, vb = (pd[133:165], pd[213:245]) if prog == ORCA else (pd[137:169], pd[169:201])
-        bals = rpc.accounts([b58encode(va), b58encode(vb)])
         try:
-            ra, rb = (struct.unpack_from("<Q", bals[b58encode(x)][1], 64)[0] for x in (va, vb))
+            ra, rb = (struct.unpack_from("<Q", bals[k][1], 64)[0] for k in vault_keys[pool])
             total = ra * s * s + rb
         except KeyError:
             total = 0
@@ -302,29 +314,38 @@ def lookup_wallet(address, cg, rpc, analyse=True):
             rows.append({"pool": pool, "share": min(mine / total, 1.0) if total else None, "in_range": inr,
                          "fee_share": fee / total if fee is not None and total else None})
     for pool, (t, supply) in lp_pools.items():
+        if supply is None and pool in paccs:  # Raydium: the pool's own count, which includes burned LP
+            supply = raydium_lp_supply(paccs[pool][0], paccs[pool][1])
         acct_of.setdefault(pool, []).append(t["pubkey"])
         # LP-token pools add the fees to the pool itself: nothing is left to collect
         rows.append({"pool": pool, "share": t["amount"] / supply if supply else None, "in_range": True,
-                     "fee_share": 0.0})
+                     "fee_share": 0.0, "lp_mint": t["mint"]})
     # merge by pool, add CoinGecko pool data, analysis and value
     merged = {}
     for r in rows:
         m = merged.setdefault(r["pool"], {"pool": r["pool"], "share": 0.0, "in_range": False, "positions": 0})
         m["share"] += r["share"] or 0
+        m["unread"] = m.get("unread", False) or r["share"] is None
         if r.get("fee_share") is not None:
             m["fee_share"] = m.get("fee_share", 0.0) + r["fee_share"]
         elif "fee_share" in r:
             m["fee_unread"] = True
+        if r.get("lp_mint"):
+            m["lp_mint"] = r["lp_mint"]
         m["in_range"] = m["in_range"] or bool(r["in_range"])
         m["positions"] += 1
     t_chain = time.time() - t0
     cgp = cg_pools(cg, list(merged))
     if analyse and time.time() - t0 < 30:  # stay inside the 60 s function limit: APY/risk only when there is time
-        analyse_pools(cg, rpc, list(cgp.values()))
+        largest = sorted(cgp.values(), key=lambda p: -merged[p["address"]]["share"] * (p["tvl_usd"] or 0))[:MAX_ANALYSED]
+        analyse_pools(cg, rpc, largest)
+    else:
+        largest = []
     out, events = [], []
     for pool, m in merged.items():
         p = cgp.get(pool)
-        m["usd"] = round(m["share"] * (p["tvl_usd"] or 0), 2) if p else None
+        unreadable = m.pop("unread")  # an unreadable share or TVL is unknown, not worth $0
+        m["usd"] = round(m["share"] * p["tvl_usd"], 2) if p and p["tvl_usd"] and not unreadable else None
         m["share"] = round(m["share"], 6)
         # fees earned and not collected yet; None when any of the pool's positions could not be read
         fs, unread = m.pop("fee_share", None), m.pop("fee_unread", False)
@@ -333,19 +354,19 @@ def lookup_wallet(address, cg, rpc, analyse=True):
         m["pool_info"] = p
         m["accounts"] = acct_of.get(pool, [])
         out.append(m)
-    ev_pools = [p for p in cgp.values() if analyse and p["dex"] in ("pumpswap", "meteora-damm-v2")]
+    ev_pools = [p for p in largest if p["dex"] in ("pumpswap", "meteora-damm-v2")]
     with ThreadPoolExecutor(4) as ex:
         for p, ev in zip(ev_pools, ex.map(lambda p: events_for(cg, p["address"]) or [], ev_pools)):
             events += [{"pool": p["address"], "name": p["name"], **e} for e in ev if e["wallet"] == address]
     out.sort(key=lambda m: -(m["usd"] or 0))
     events.sort(key=lambda e: e["t"] or "", reverse=True)
     return {"type": "wallet", "address": address, "positions": out, "events": events,
-            "usd": round(sum(m["usd"] or 0 for m in out), 2), "token_accounts": len(held),
+            "usd": round(sum(m["usd"] or 0 for m in out), 2), "token_accounts": len(held), "analysed_pools": len(largest),
             "seconds_onchain": round(t_chain, 1)}
 
 
 def lookup(address, cg=None, rpc=None):
-    cg, rpc = cg or CoinGecko(min_interval=0.05), rpc or Rpc(min_interval=0.02)
+    cg, rpc = cg or live_client(), rpc or live_rpc()
     t = time.time()
     try:
         b = b58decode(address)
@@ -366,6 +387,11 @@ def lookup(address, cg=None, rpc=None):
         if res.get("error"):
             res = {"type": "other", "address": address, "owner_program": acc[0],
                    "note": "Not a wallet, and not a pool CoinGecko tracks (a program account)."}
+    seen = [res.get("pool") or {}]
+    if res["type"] == "wallet":
+        seen = [m["pool_info"] or {} for m in res["positions"]]
+    if any(p.get("history_error") or p.get("risk_unread") for p in seen) or any("error" in x for x in res.get("lps") or []):
+        res["partial"] = True
     res.update(generated_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), provenance="live",
                seconds=round(time.time() - t, 1), coingecko_calls=cg.calls, rpc_calls=rpc.calls)
     return res

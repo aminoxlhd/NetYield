@@ -9,8 +9,17 @@ PRO = "https://pro-api.coingecko.com/api/v3/onchain"
 PUBLIC = "https://api.geckoterminal.com/api/v2"
 
 
+class Unavailable(RuntimeError):
+    """CoinGecko refused the request or did not answer. Never means "this pool does not exist"."""
+
+
+class NotFound(LookupError):
+    """CoinGecko answered 404: it does not know this address."""
+
+
 class CoinGecko:
-    def __init__(self, key=None, min_interval=None):
+    def __init__(self, key=None, min_interval=None, attempts=5, pause=5):
+        self.attempts, self.pause = attempts, pause  # a web request cannot wait as long as a scan
         self.key = key if key is not None else os.environ.get("COINGECKO_API_KEY", "")
         self.base = PRO if self.key else PUBLIC
         self.min_interval = min_interval if min_interval is not None else (0.15 if self.key else 2.1)
@@ -23,7 +32,7 @@ class CoinGecko:
         headers = {"Accept": "application/json", "User-Agent": "netyield/0.1"}
         if self.key:
             headers["x-cg-pro-api-key"] = self.key
-        for attempt in range(5):
+        for attempt in range(self.attempts):
             with self._lock:
                 wait = self.min_interval - (time.time() - self._last)
                 if wait > 0:
@@ -34,11 +43,16 @@ class CoinGecko:
                 with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30) as r:
                     return json.load(r)
             except urllib.error.HTTPError as e:
-                if e.code == 429 or e.code >= 500:
-                    time.sleep(5 * (attempt + 1))
-                    continue
-                raise
-        raise RuntimeError(f"CoinGecko request failed after retries: {path}")
+                if e.code == 404:
+                    raise NotFound(path) from None
+                if e.code != 429 and e.code < 500:
+                    raise Unavailable(f"CoinGecko answered {e.code}: {path}") from None
+            except (OSError, ValueError):  # no connection, timeout, or an answer that is not JSON
+                pass
+            if attempt + 1 < self.attempts:
+                time.sleep(self.pause * (attempt + 1))
+        raise Unavailable(f"CoinGecko request failed after retries: {path}")
+
 
     def top_pools(self, network="solana", pages=10, sort="h24_volume_usd_desc"):
         """Yield pool dicts sorted by 24h volume. 20 pools per page (public API)."""
@@ -62,3 +76,8 @@ class CoinGecko:
                 yield row
             if len(rows) < 20:
                 return
+
+
+def live_client():
+    """Client for one web request: short waits, so the visitor gets an answer inside the 60 s limit."""
+    return CoinGecko(min_interval=0.05, attempts=3, pause=1)

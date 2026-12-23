@@ -16,6 +16,7 @@ def row(address, r):
     return {"a": address, "value_usd": t["value_usd"], "deposited_usd": t["deposited_usd"],
             "withdrawn_usd": t["withdrawn_usd"], "pnl_usd": t["pnl_usd"], "pnl_pct": t["pnl_pct"],
             "vs_hold_usd": t["vs_hold_usd"], "positions": t["positions"], "with_pnl": t["with_pnl"],
+            "no_pnl_usd": t["no_pnl_usd"], "complete": t["with_pnl"] == t["positions"],
             "top": max(r["positions"], key=lambda p: p.get("usd") or 0)["name"] if r["positions"] else None}
 
 

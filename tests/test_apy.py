@@ -52,17 +52,53 @@ class FakeCG:
     def get(self, path, **kw):
         day = 86400
         if kw["currency"] == "usd":
-            rows = [[8 * day - i * day, 0, 0, 0, 1, 1000.0 * (i + 1)] for i in range(8)]
+            rows = [[8 * day - i * day, 1, 0, 0, 1, 1000.0 * (i + 1)] for i in range(8)]
         else:
-            rows = [[8 * day - i * day, 0, 0, 0, 4.0 if i == 0 else 1.0, 0] for i in range(8)]
+            rows = [[8 * day - i * day, 1.0, 0, 0, 4.0 if i == 0 else 1.0, 0] for i in range(8)]
         return {"data": {"attributes": {"ohlcv_list": rows}}}
 
 
 def test_pool_history():
     from netyield.history import pool_history
-    h = pool_history(FakeCG(), "x", 7)
-    assert h["vol_avg_usd"] == sum(1000.0 * (i + 1) for i in range(1, 8)) / 7
-    assert h["price_ratio"] == 4.0 and abs(h["il_fraction"] + 0.2) < 1e-12 and h["il_span_days"] == 7
+    # 12:00 on day 8: the window is the open of day 1 to now, 7.5 days, and the volume is that of the same candles
+    h = pool_history(FakeCG(), "x", 7, now=8.5 * 86400)
+    assert h["vol_avg_usd"] == sum(1000.0 * (i + 1) for i in range(8)) / 7.5
+    assert h["price_ratio"] == 4.0 and abs(h["il_fraction"] + 0.2) < 1e-12 and h["il_span_days"] == 7.5
+
+
+class Candles:
+    """rows: {day: (open, close, volume)}; days without trades are simply missing, as at CoinGecko."""
+    def __init__(self, rows, step=86400):
+        self.rows, self.step = rows, step
+
+    def get(self, path, limit=1000, **kw):
+        step = 3600 if path.endswith("/hour") else 86400
+        rows = [[d * step, o, 0, 0, c, v] for d, (o, c, v) in sorted(self.rows.items(), reverse=True)]
+        return {"data": {"attributes": {"ohlcv_list": rows[:limit]}}}
+
+
+def test_history_counts_a_crash_on_the_first_day():
+    from netyield.history import pool_history
+    day, base = 86400, {d: (0.5, 0.5, 100.0) for d in range(94, 101)}
+    first = pool_history(Candles({**base, 93: (1.0, 0.5, 5000.0)}), "x", now=100.25 * day)
+    assert first["price_ratio"] == 0.5 and first["il_fraction"] < -0.05  # its volume and its price fall both count
+
+
+def test_history_days_without_trades_are_zero_volume_not_older_candles():
+    from netyield.history import pool_history
+    day = 86400
+    rows = {d: (1.0, 1.0, 100.0) for d in (60, 70, 80, 93, 96, 100)}
+    h = pool_history(Candles(rows), "x", now=100.5 * day)
+    assert h["il_span_days"] == 7.5 and h["vol_avg_usd"] == 300 / 7.5
+
+
+def test_history_age_is_the_real_one():
+    from netyield.history import pool_history
+    day = 86400
+    rows = {99: (1.0, 2.0, 50.0), 100: (2.0, 2.0, 50.0)}  # born 1.1 hours ago, across midnight
+    now = 100 * day + 1800
+    h = pool_history(Candles(rows), "x", created=now - 3960, now=now)
+    assert abs(h["il_span_days"] - 3960 / day) < 1e-9 and abs(h["vol_avg_usd"] - 100 / (3960 / day)) < 1e-6
 
 
 def test_pump_fee_tiers():
@@ -92,10 +128,17 @@ def test_risk():
     from netyield.risk import assess
     now = dt.datetime(2026, 12, 10, tzinfo=dt.timezone.utc)
     tok = {"type": "token", "attributes": {"address": "X", "symbol": "X", "mint_authority": "no", "freeze_authority": "no",
-                                           "holders": {"count": 9, "distribution_percentage": {"top_10": "12"}}, "gt_score": 80}}
+                                           "holders": {"count": 900, "distribution_percentage": {"top_10": "12"}}, "gt_score": 80}}
     sol = {"type": "token", "attributes": {"address": "So11111111111111111111111111111111111111112", "symbol": "SOL",
                                            "holders": {"distribution_percentage": {"top_10": "99"}}}}
     assert assess([tok, sol], 100_000, "2026-11-01T00:00:00Z", now)[0] == "LOW"
+    tok["attributes"]["holders"]["count"] = 9
+    lvl, why, _ = assess([tok, sol], 100_000, "2026-11-01T00:00:00Z", now)
+    assert lvl == "HIGH" and why == ["X: only 9 holders"]
+    tok["attributes"]["holders"]["count"], tok["attributes"]["mint_authority"] = 900, None
+    lvl, why, _ = assess([tok, sol], 100_000, "2026-11-01T00:00:00Z", now)
+    assert lvl == "MED" and "not known" in why[0]  # missing data is a reason, never "safe"
+    assert assess([], 100_000, "2026-11-01T00:00:00Z", now)[0] == "UNKNOWN"
     tok["attributes"]["freeze_authority"] = "yes"
     lvl, why, _ = assess([tok, sol], 100_000, "2026-12-09T20:00:00Z", now)
     assert lvl == "HIGH" and any("freeze" in w for w in why) and any("hours old" in w for w in why)
@@ -147,7 +190,7 @@ def test_history30_running_net():
                 rows = [[0, 1.0, 0, 0, 1.0, 0], [day, 0, 0, 0, 4.0, 0], [2 * day, 0, 0, 0, 4.0, 0]]
             return {"data": {"attributes": {"ohlcv_list": rows[::-1]}}}
 
-    h = history30(FakeCG(), "pool", lp_fee=0.01, tvl_usd=1000.0)
+    h = history30(FakeCG(), "pool", lp_fee=0.01, tvl_usd=1000.0, now=2.5 * 86400)
     assert [r["fees_pct"] for r in h] == [1.0, 2.0, 3.0]
     assert abs(h[1]["il_pct"] - (2 * 2 / 5 - 1) * 100) < 1e-3  # price x4 -> IL -20%
     assert h[-1]["partial"] and h[-1]["fee_apy_pct"] is None
@@ -221,7 +264,8 @@ def test_pnl_flows_and_prices():
     assert price_at(series, 11 * day + 100) == 3.0
     assert price_at(series, 12 * day + 2 * day, now_price=5.0) == 5.0  # after the last candle: today's price
     assert price_at(series, 1 * day) is None  # long before the history starts: unknown, never guessed
-    assert price_at([], 5) is None
+    assert price_at([], 5) is None and price_at(None, 5) is None
+    assert price_at([(1 * day, 9.0), (12 * day, 4.0)], 11 * day) is None  # 10 days without a candle: no old price
 
     # deposit 400 TOK at $2 + 1 SOL at $100 = $900; later claim 10 TOK at $3; now worth $1000, TOK $2.5, SOL $90
     flows = [(10 * day, {TOK: -400.0, WSOL: -1.0}), (11 * day, {TOK: 10.0, WSOL: 0.0})]
@@ -282,3 +326,112 @@ def test_unclaimed_fees_clmm_and_dlmm():
     shares = [5 << 64] + [0] * 69
     assert dlmm_unclaimed(bytes(d), 100, shares, lambda i: bytes(b) if i == 100 else None) == (11 + 15, 12 + 20)
     assert dlmm_unclaimed(bytes(d), 100, shares, lambda i: None) is None
+
+
+def test_pnl_keeps_ruined_positions():
+    from netyield.pnl import position_pnl
+    day = 86400
+    q = [(d * day, 1.0) for d in range(100)]
+    flows = [(90 * day, {"B": 0.0, "Q": -1000.0})]
+    r = position_pnl(flows, "B", "Q", 69.0, 0.05, 1.0, q, q, liquidity_now=69.0)
+    assert r["pnl_usd"] == -931.0
+    r = position_pnl([(90 * day, {"B": -1000.0, "Q": 0.0})], "B", "Q", 0.0, 0.0005, 1.0, q, q, liquidity_now=0.0)
+    assert r["pnl_usd"] == -1000.0  # the token itself is worth nothing now
+    r = position_pnl([(90 * day, {"B": 0.0, "Q": -100.0})], "B", "Q", 5000.0, 1.0, 1.0, q, q, liquidity_now=5000.0)
+    assert "pnl_usd" not in r  # received by transfer: still no claim
+
+
+def _tx(calls, truncated=False):
+    """calls: [(program, instruction name, accounts, depth)] in execution order -> a parsed transaction."""
+    top, inner, logs = [], {}, []
+    for prog, name, accs, depth in calls:
+        ix = {"programId": prog, "accounts": accs, "data": "1"}
+        if depth == 1:
+            top.append(ix)
+        else:
+            inner.setdefault(len(top) - 1, []).append(ix)
+        logs += [f"Program {prog} invoke [{depth}]", f"Program log: Instruction: {name}", f"Program {prog} success"]
+    if truncated:
+        logs = logs[:1] + ["Log truncated"]
+    return {"transaction": {"message": {"instructions": top}},
+            "meta": {"logMessages": logs, "innerInstructions": [{"index": i, "instructions": x} for i, x in inner.items()]}}
+
+
+def test_lp_instructions_take_only_the_accounts_of_the_add_or_remove():
+    from netyield.fees import ORCA, RAY_AMM_V4, b58encode
+    from netyield.pnl import lp_instructions
+    tx = _tx([("Router", "Route", ["r"], 1), (ORCA, "Swap", ["other_pool"], 2), (ORCA, "IncreaseLiquidityV2", ["my_pool"], 1)])
+    assert lp_instructions(tx) == [("IncreaseLiquidityV2", ["my_pool"])]
+    assert lp_instructions(_tx([(ORCA, "IncreaseLiquidity", ["p"], 1)], truncated=True)) is None
+    v4 = {"transaction": {"message": {"instructions": [
+        {"programId": RAY_AMM_V4, "accounts": ["amm"], "data": b58encode(bytes([4, 1, 2]))},
+        {"programId": RAY_AMM_V4, "accounts": ["x"], "data": b58encode(bytes([9, 1, 2]))}]}}, "meta": {}}
+    assert lp_instructions(v4) == [("Withdraw", ["amm"])]
+
+
+def test_concentrated_pool_net_uses_full_range_fees():
+    from netyield.depth import factor
+    from netyield.scan import full_range_fee_apy
+    # price 1, 1,000 of each token: full-range liquidity 1,000; the pool holds 16 times that at the price
+    assert factor(16_000, 1.0, 1000, 1000) == 1 / 16 and factor(10, 1.0, 1000, 1000) == 1.0
+    assert factor(0, 1.0, 1000, 1000) is None
+    p = {"dex": "orca", "fee_apy_7d_pct": 80.0, "full_range_fee_factor": 1 / 16, "fee_source": "onchain:orca"}
+    assert full_range_fee_apy(p) == 5.0
+    assert full_range_fee_apy({**p, "dex": "meteora", "full_range_fee_factor": None}) is None
+    assert full_range_fee_apy({**p, "dex": "pumpswap", "full_range_fee_factor": None}) == 80.0
+    assert full_range_fee_apy({**p, "dex": "new-dex", "fee_source": "coingecko:pool_fee_percentage",
+                               "full_range_fee_factor": None}) is None
+
+
+def test_raydium_supply_is_the_pools_own_count():
+    from netyield.fees import RAY_AMM_V4, RAY_CPMM
+    from netyield.lps import raydium_lp_supply
+    v4, cp = bytearray(752), bytearray(637)
+    struct.pack_into("<Q", v4, 720, 123); struct.pack_into("<Q", cp, 333, 456)
+    assert raydium_lp_supply(RAY_AMM_V4, bytes(v4)) == 123 and raydium_lp_supply(RAY_CPMM, bytes(cp)) == 456
+
+
+def test_only_a_404_means_not_tracked():
+    import pytest
+    from netyield.cg import NotFound, Unavailable
+    from netyield.lookup import cg_pools
+
+    class CG:
+        def __init__(self, e):
+            self.e = e
+
+        def get(self, *a, **k):
+            raise self.e
+
+    assert cg_pools(CG(NotFound("x")), ["a"]) == {}
+    with pytest.raises(Unavailable):
+        cg_pools(CG(Unavailable("401")), ["a"])
+
+
+def test_scan_runs_end_to_end(monkeypatch):
+    """The whole scan on canned answers: one Orca pool and one fake pool nobody holds."""
+    import time
+    from netyield import scan
+    from netyield.cg import CoinGecko
+    now, day = time.time(), 86400
+
+    def row(address, dex, tvl, volume):
+        rel = {"dex": {"data": {"id": dex}}, "base_token": {"data": {"id": "solana_B"}}, "quote_token": {"data": {"id": "solana_Q"}}}
+        return {"attributes": {"address": address, "name": "B / Q", "reserve_in_usd": tvl, "volume_usd": {"h24": volume},
+                               "pool_created_at": "2026-01-01T00:00:00Z"}, "relationships": rel}
+
+    def get(self, path, **kw):
+        if path == "/pools/megafilter":
+            return {"data": [row("real", "orca", 200_000, 50_000), row("fake", "pumpswap", 4e9, 2_000)]}
+        if path.endswith("/info"):
+            return {"data": [{"type": "token", "attributes": {"address": "B", "symbol": "B", "mint_authority": "no",
+                    "freeze_authority": "no", "holders": {"count": 3 if "fake" in path else 5000}}}]}
+        return {"data": {"attributes": {"ohlcv_list": [[now // day * day - i * day, 1, 1, 1, 1, 1000] for i in range(8)]}}}
+
+    monkeypatch.setattr(CoinGecko, "get", get)
+    monkeypatch.setattr(scan, "MAIN_DEXES", [])
+    monkeypatch.setattr(scan, "pool_fees", lambda a, **k: {x: (0.003, 0.87, "onchain:test") for x in a})
+    monkeypatch.setattr(scan, "full_range_factors", lambda a, rpc: {"real": 0.1})
+    pools = scan.scan(pages=1, cg=CoinGecko(key="x", min_interval=0), rpc=object())["pools"]
+    assert [p["address"] for p in pools] == ["real"]
+    assert abs(pools[0]["net_apy_pct"] - pools[0]["fee_apy_7d_pct"] * 0.1) < 1e-9 and pools[0]["risk"] == "LOW"
