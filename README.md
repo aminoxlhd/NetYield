@@ -127,7 +127,7 @@ Live lookup locally: `python -c "from netyield.lookup import lookup; import json
 - Meteora DLMM fees use the base fee as a floor when the variable fee is not active at scan time.
 - The table is a snapshot from the last scan (time shown on the page); pool pages, wallet pages and live lookup read the chain in real time.
 - Wallet PnL reads up to 12 open positions per wallet (100 transactions each) and the wallet's latest 200 transactions for closed ones; a busy wallet gets a partial answer that says which positions were not read; uncollected fees are not read for Meteora DAMM v2; value now is the share of the pool × CoinGecko TVL plus uncollected fees; USD PnL needs the deposit to be inside CoinGecko's daily history (about 6 months), older positions show the comparison with holding only; SOL rent of position accounts counts as a small deposit.
-- Pools without trades at the start of the 7 days get no 7-day figures at all (about 1 pool in 4).
+- Pools without trades at the start of the 7 days get no 7-day figures at all (21 of 2,631 pools in the scan of 23 Dec 2026).
 - Range simulator: the pool's active liquidity is today's value, held constant over the 7 days; only Orca and Raydium CLMM pools for now (Meteora DLMM bins next).
 - 30-day chart: daily fee APY uses today's TVL (CoinGecko OHLCV has no TVL history).
 - Liquidity add/remove history only for PumpSwap and Meteora DAMM v2 (CoinGecko coverage).

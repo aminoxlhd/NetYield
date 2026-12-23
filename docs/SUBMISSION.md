@@ -1,6 +1,6 @@
 # Superteam submission: text ready to paste
 
-This is the text as submitted on 15 Dec 2026. Corrections since then: "really earn" and "net APY" mean the result compared with holding, not a profit; scans run every 7 to 17 hours in practice, not every 6; about 1 pool in 4 has no 7-day figure. Current description: README.md.
+This is the text as submitted on 15 Dec 2026. Corrections since then: "really earn" and "net APY" mean the result compared with holding, not a profit; scans run every 7 to 17 hours in practice, not every 6; pools without trades at the start of the 7 days have no 7-day figure (more than the 2% stated below until 23 Dec 2026). Current description: README.md.
 
 Listing: "Long Tail: Trading & Financial Markets with Coingecko Data". Deadline 15 Dec 2026, 23:59 UTC.
 The form has 7 fields. Fields 1, 3, 4, 5 and 7 are ready below. Fields 2 and 6 need you.
