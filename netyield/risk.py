@@ -7,6 +7,7 @@ import datetime as dt
 
 QUOTES = {"So11111111111111111111111111111111111111112", "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
           "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB"}  # SOL, USDC, USDT
+PUMP_RATIO = 100  # a price up this much inside the 7-day window makes the pool HIGH
 
 
 def _f(x):
@@ -16,10 +17,11 @@ def _f(x):
         return None
 
 
-def assess(info_rows, tvl_usd, pool_created_at, now=None):
+def assess(info_rows, tvl_usd, pool_created_at, now=None, price_ratio=None):
     """Missing data is never "safe": it is a reason of its own, and no data at all is UNKNOWN.
 
-    info_rows: data[] of /networks/solana/pools/{pool}/info. Returns (level, reasons, token)."""
+    info_rows: data[] of /networks/solana/pools/{pool}/info. price_ratio: last price / first price
+    of the 7-day window (or since launch). Returns (level, reasons, token)."""
     now = now or dt.datetime.now(dt.timezone.utc)
     tokens = [r["attributes"] for r in info_rows if r.get("type") == "token"]
     risky = [t for t in tokens if t.get("address") not in QUOTES]
@@ -58,6 +60,8 @@ def assess(info_rows, tvl_usd, pool_created_at, now=None):
             med.append(f"{sym}: GT score {score:.0f}")
     if tvl_usd is not None and tvl_usd < 50_000:
         med.append(f"thin pool: TVL ${tvl_usd:,.0f}")
+    if price_ratio is not None and price_ratio >= PUMP_RATIO:
+        hi.append(f"price up {price_ratio:,.0f}x within 7 days")
     if pool_created_at:
         age_d = (now - dt.datetime.fromisoformat(pool_created_at.replace("Z", "+00:00"))).total_seconds() / 86400
         if age_d < 1:

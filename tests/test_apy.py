@@ -144,6 +144,24 @@ def test_risk():
     assert lvl == "HIGH" and any("freeze" in w for w in why) and any("hours old" in w for w in why)
 
 
+def test_risk_price_jump():
+    from netyield.scan import add_risk
+    tok = {"type": "token", "attributes": {"address": "X", "symbol": "X", "mint_authority": "no", "freeze_authority": "no",
+                                           "holders": {"count": 2000, "distribution_percentage": {"top_10": "1"}}, "gt_score": 80}}
+
+    class CG:
+        def get(self, path):
+            return {"data": [tok]}
+
+    def risk(ratio, window):
+        p = {"address": "P", "tvl_usd": 1_000_000, "pool_created_at": "2026-01-01T00:00:00Z", "price_ratio_7d": ratio, "window_days": window}
+        add_risk(CG(), p)
+        return p["risk"], p["risk_reasons"]
+    assert risk(16_600, 3.9) == ("HIGH", ["price up 16,600x within 7 days"])
+    assert risk(99, 3.9)[0] == "LOW" and risk(None, None)[0] == "LOW"
+    assert risk(16_600, 190)[0] == "LOW"  # months of gaps, not a 7-day jump
+
+
 def test_clmm_value_ranges():
     from netyield.lps import clmm_value
     # price 1 (sqrt 1): in-range position holds both tokens, below/above range holds one

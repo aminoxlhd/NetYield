@@ -147,7 +147,10 @@ def add_risk(cg, p):
     """Risk level from the CoinGecko pool info endpoint; updates p."""
     try:
         info = cg.get(f"/networks/solana/pools/{p['address']}/info").get("data") or []
-        p["risk"], p["risk_reasons"], p["token"] = assess(info, p["tvl_usd"], p["pool_created_at"])
+        # candles with gaps can reach back months: such a price change is not a 7-day one
+        in_window = (p.get("window_days") or 0) <= 7 + MAX_WINDOW_EXTRA_DAYS
+        p["risk"], p["risk_reasons"], p["token"] = assess(info, p["tvl_usd"], p["pool_created_at"],
+                                                          price_ratio=p.get("price_ratio_7d") if in_window else None)
     except Exception:
         p["risk"], p["risk_reasons"] = "UNKNOWN", ["token data could not be read"]
         p["risk_unread"] = True
