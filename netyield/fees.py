@@ -6,7 +6,7 @@ the fee as a fraction (0.0025 == 0.25%) or None when unknown.
 Layouts verified against the programs' published IDLs and spot-checked
 against Raydium/Meteora/Orca APIs (see README "Validation").
 """
-import base64, json, os, struct, urllib.request
+import base64, json, os, struct, time, urllib.error, urllib.request
 
 ORCA = "whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc"
 RAY_CLMM = "CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaW7grrKgrWqK"
@@ -47,8 +47,15 @@ class Rpc:
             body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "getMultipleAccounts",
                                "params": [chunk, {"encoding": "base64"}]}).encode()
             req = urllib.request.Request(self.url, body, {"Content-Type": "application/json"})
-            with urllib.request.urlopen(req, timeout=30) as r:
-                vals = json.load(r)["result"]["value"]
+            for n in range(6):  # a busy RPC answers 429 for a few seconds: wait 0.5 to 8 s, then give up
+                try:
+                    with urllib.request.urlopen(req, timeout=30) as r:
+                        vals = json.load(r)["result"]["value"]
+                    break
+                except urllib.error.HTTPError as e:
+                    if n == 5 or (e.code != 429 and e.code < 500):
+                        raise
+                    time.sleep(0.5 * 2 ** n)
             for k, v in zip(chunk, vals):
                 if v:
                     out[k] = (v["owner"], base64.b64decode(v["data"][0]))
