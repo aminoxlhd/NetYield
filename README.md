@@ -108,6 +108,8 @@ Live lookup locally: `python -c "from netyield.lookup import lookup; import json
 
 **Auto rescan**: `.github/workflows/rescan.yml` runs every 6 hours (and on demand). Add the repository secrets `COINGECKO_API_KEY` and, for LP wallets, `HELIUS_RPC_URL`; it commits fresh `site/scan.json` / `site/lps.json`, and Vercel redeploys.
 
+**Small scan (free CoinGecko plan)**: with the repository secret `COINGECKO_DEMO_KEY`, the same workflow runs `python -m netyield.small` once a day instead. It keeps the 150 most traded pools with at least $50k TVL and 7 days of history that are not high risk, within the 10,000 calls a month of the Demo plan. The API functions then answer from `netyield/small.json` and make no CoinGecko call, so the key is not needed on Vercel. In this mode there are no new-pool list, no lookup of pools outside the list, no wallet PnL and no add/remove history, and wallet positions get a dollar value only in listed pools. Dollar volumes are converted from the quote token at its average price of each day. To go back to the full scan, delete the secret, `netyield/small.json` and `state/small.json`.
+
 ## Validation
 
 `VALIDATION.md` checks the scan against each venue's own API. Latest run: scan of 13 Dec 22:08 UTC, 89 non-high-risk Raydium and Orca pools.
@@ -134,4 +136,4 @@ Live lookup locally: `python -c "from netyield.lookup import lookup; import json
 
 ## Layout
 
-`netyield/cg.py` CoinGecko client · `fees.py` onchain fee decoders · `history.py`, `apy.py` IL and net APY · `risk.py` risk flags · `scan.py` the scan · `lps.py` LP positions and wallets · `pnl.py` wallet PnL from its transactions · `unclaimed.py` uncollected fees from chain state · `leaderboard.py` PnL of the largest wallets · `depth.py` full-range share of the fees · `lookup.py` live lookup · `web.py` request rules of the API functions · `sim.py` 30-day history and range simulator · `api/lookup.py` Vercel function · `tools/page.html` the page · `tests/`.
+`netyield/cg.py` CoinGecko client · `fees.py` onchain fee decoders · `history.py`, `apy.py` IL and net APY · `risk.py` risk flags · `scan.py` the scan · `lps.py` LP positions and wallets · `pnl.py` wallet PnL from its transactions · `unclaimed.py` uncollected fees from chain state · `leaderboard.py` PnL of the largest wallets · `depth.py` full-range share of the fees · `lookup.py` live lookup · `web.py` request rules of the API functions · `sim.py` 30-day history and range simulator · `small.py` the small daily scan for the free plan · `api/lookup.py` Vercel function · `tools/page.html` the page · `tests/`.

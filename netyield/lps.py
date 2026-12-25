@@ -371,7 +371,7 @@ def main():
     lp_map = top_lps(pools, rpc)
     by = {p["address"]: p for p in pools}
     from .cg import CoinGecko
-    events = liquidity_events(CoinGecko(), pools)
+    events = {} if scan.get("mode") == "small" else liquidity_events(CoinGecko(), pools)  # not on the Demo plan
     w = wallets(lp_map, by)
     for pool, ev in events.items():
         for e in ev:
@@ -383,7 +383,8 @@ def main():
         if "activity" in e:
             e["activity"].sort(key=lambda x: x["t"] or "", reverse=True)
     out = {"generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "provenance": "live",
-           "source": "Solana mainnet accounts (positions, LP token holders, position NFT owners); USD = share x CoinGecko TVL; add/remove events = CoinGecko liquidity_events",
+           "source": "Solana mainnet accounts (positions, LP token holders, position NFT owners); USD = share x CoinGecko TVL"
+                     + ("; add/remove events = CoinGecko liquidity_events" if events else ""),
            "scan_generated_at": scan["generated_at"], "pools": lp_map, "events": events, "wallets": w}
     json.dump(out, open(args.out, "w"), separators=(",", ":"))
     print(f"{len(lp_map)} pools, {len(out['wallets'])} wallets, {rpc.calls} rpc calls, {time.time() - t:.0f}s -> {args.out}")

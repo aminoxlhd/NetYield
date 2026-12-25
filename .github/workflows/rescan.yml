@@ -1,5 +1,6 @@
 name: rescan
 # Refreshes site/scan.json every 6 hours, then site/lps.json when a Helius RPC secret is set.
+# With the secret COINGECKO_DEMO_KEY (free plan) it runs the small scan instead, once a day; see netyield/small.py.
 # Each push to main makes Vercel redeploy the page. Read-only: no wallet, no signing.
 on:
   schedule:
@@ -29,7 +30,25 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
+      - name: Choose the scan
+        id: mode
+        env:
+          COINGECKO_DEMO_KEY: ${{ secrets.COINGECKO_DEMO_KEY }}
+        run: |
+          mode=full
+          if test -n "$COINGECKO_DEMO_KEY"; then
+            mode=$(python -c 'from netyield.small import due; print("small" if due() else "skip")')
+          fi
+          echo "$mode" && echo "mode=$mode" >> "$GITHUB_OUTPUT"
+      - name: Small scan (free CoinGecko Demo key)
+        if: steps.mode.outputs.mode == 'small'
+        timeout-minutes: 45
+        env:
+          COINGECKO_DEMO_KEY: ${{ secrets.COINGECKO_DEMO_KEY }}
+          HELIUS_RPC_URL: ${{ secrets.HELIUS_RPC_URL }}
+        run: python -m netyield.small --out data/scan.json
       - name: Scan pools (CoinGecko + Solana)
+        if: steps.mode.outputs.mode == 'full'
         timeout-minutes: 45
         env:
           COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
@@ -48,16 +67,19 @@ jobs:
           sys.exit(0 if ok else "incomplete scan, keeping the old data")
           PY
       - name: Publish the pool scan
+        if: steps.mode.outputs.mode != 'skip'
         run: |
           python tools/build_site.py
           git config user.name "netyield-bot"
           git config user.email "netyield-bot@users.noreply.github.com"
           git add site/
+          test "${{ steps.mode.outputs.mode }}" = full || git add state/small.json netyield/small.json
           git diff --cached --quiet && exit 0
           git commit -m "Rescan $(date -u +%Y-%m-%dT%H:%MZ)"
           git pull --rebase origin main
           git push
       - name: LP wallets (needs HELIUS_RPC_URL)
+        if: steps.mode.outputs.mode != 'skip'
         timeout-minutes: 45
         continue-on-error: true
         env:
@@ -66,7 +88,7 @@ jobs:
         run: |
           test -n "$HELIUS_RPC_URL" || exit 0
           python -m netyield.lps data/scan.json --out data/lps.json
-          python -c 'import json, sys; n = len(json.load(open("data/lps.json"))["pools"]); sys.exit(0 if n >= 200 else f"only {n} pools read, keeping the old data")'
+          python -c 'import json, sys; n = len(json.load(open("data/lps.json"))["pools"]); sys.exit(0 if n >= min(200, 0.7 * len(json.load(open("data/scan.json"))["pools"])) else f"only {n} pools read, keeping the old data")'
           python tools/build_site.py
           git add site/
           git diff --cached --quiet && exit 0

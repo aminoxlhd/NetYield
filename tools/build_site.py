@@ -15,7 +15,7 @@ def main(src="data/scan.json", out="site"):
     scan = json.load(open(src))
     pools = [{k: p.get(k) for k in KEEP} for p in scan["pools"] if p.get("swap_fee") is not None]
     os.makedirs(out, exist_ok=True)
-    json.dump({k: scan[k] for k in ("generated_at", "provenance", "source", "pool_list") if k in scan} | {"pools": pools},
+    json.dump({k: scan[k] for k in ("generated_at", "provenance", "mode", "source", "pool_list") if k in scan} | {"pools": pools},
               open(os.path.join(out, "scan.json"), "w"), separators=(",", ":"))
     shutil.copy(os.path.join(os.path.dirname(__file__), "page.html"), os.path.join(out, "index.html"))
     assets = os.path.join(os.path.dirname(__file__), "assets")

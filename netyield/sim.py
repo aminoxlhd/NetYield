@@ -83,7 +83,7 @@ def simulate(cg, rpc, pool, pool_row, usd=1000.0, range_pct=10.0, hours=168):
 
     usd_h = _ohlcv(cg, pool, "hour", "usd", hours + 1)
     tok_h = _ohlcv(cg, pool, "hour", "token", hours + 1)
-    start = time.time() // 3600 * 3600 - hours * 3600  # hours without trades have no candle: no older ones instead
+    start = (getattr(cg, "now", None) or time.time()) // 3600 * 3600 - hours * 3600  # hours without trades have no candle: no older ones instead
     ts = sorted(t for t in usd_h if t in tok_h and t >= start)
     if len(ts) < 24:
         return {"error": "not enough hourly history"}
@@ -134,15 +134,16 @@ def pool_extras(address, usd=1000.0, range_pct=10.0, cg=None, rpc=None):
     """30-day history and (for Orca / Raydium CLMM) the range simulation for one pool. Live, read-only."""
     from .cg import live_client
     from .lps import live_rpc
-    from .lookup import cg_pools
+    from .lookup import cg_pools, NOT_LISTED, NOT_TRACKED
     from .scan import apply_fee
     from .fees import pool_fees
     t = time.time()
     cg, rpc = cg or live_client(), rpc or live_rpc()
     p = cg_pools(cg, [address]).get(address)
     if not p:
-        return {"error": "CoinGecko does not track this pool"}
-    apply_fee(p, pool_fees([address], rpc=rpc))
+        return {"error": NOT_LISTED if hasattr(cg, "rows") else NOT_TRACKED}
+    if not hasattr(cg, "rows"):
+        apply_fee(p, pool_fees([address], rpc=rpc))
     lp_fee = (p["swap_fee"] or 0) * (p["lp_share"] or 0)
     account = rpc.accounts([address])
     owner = account[address][0] if address in account else None
@@ -153,7 +154,7 @@ def pool_extras(address, usd=1000.0, range_pct=10.0, cg=None, rpc=None):
         if factor is None:
             out["history_error"] = "no full-range figure for this pool: its liquidity is concentrated or has price limits"
         else:
-            out["history"] = history30(cg, address, lp_fee * factor, p["tvl_usd"])
+            out["history"] = history30(cg, address, lp_fee * factor, p["tvl_usd"], now=getattr(cg, "now", None))
     except Exception:
         out["history_error"] = "the daily history could not be read, try again in a minute"
         out["partial"] = True
@@ -162,6 +163,7 @@ def pool_extras(address, usd=1000.0, range_pct=10.0, cg=None, rpc=None):
     except Exception:
         out["sim"] = {"error": "the simulation data could not be read, try again in a minute"}
         out["partial"] = True
-    out.update(generated_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), provenance="live",
+    out.update(generated_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), provenance="delayed" if hasattr(cg, "rows") else "live",
+               prices_at=getattr(cg, "generated_at", None),
                seconds=round(time.time() - t, 1))
     return out

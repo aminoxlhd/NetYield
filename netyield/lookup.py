@@ -17,6 +17,8 @@ from .lps import live_rpc, raydium_lp_supply, positions, clmm_value, u128, SYSTE
 from .scan import pool_row, apply_fee, add_history, add_risk
 from .unclaimed import clmm_unclaimed, dlmm_unclaimed, array_start, tick_array_seed, ORCA_TICKS, RAY_TICKS
 
+NOT_TRACKED = "CoinGecko does not track this pool"
+NOT_LISTED = "this pool is not in the current list (the most traded pools with 7 days of history that are not high risk)"
 MAX_ANALYSED = 12  # pools of one wallet that get fee, history and risk (4 CoinGecko calls each)
 DEX_PROGRAMS = {ORCA, RAY_CLMM, RAY_AMM_V4, RAY_CPMM, DLMM, PUMPSWAP, DAMM_V2}
 TOKEN = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
@@ -66,6 +68,8 @@ def position_pda(program, nft_mint):
 # --- shared helpers ---
 def cg_pools(cg, addresses):
     """CoinGecko pool rows for up to 30 addresses per call -> {address: pool dict}."""
+    if hasattr(cg, "rows"):  # the stored small scan
+        return {a: dict(cg.rows[a]) for a in addresses if a in cg.rows}
     out = {}
     addresses = list(dict.fromkeys(addresses))
     for i in range(0, len(addresses), 30):
@@ -92,6 +96,8 @@ def events_for(cg, pool):
 
 def analyse_pools(cg, rpc, pools):
     """Fee, history and risk for pool dicts (in place)."""
+    if hasattr(cg, "rows"):  # the stored scan has them already
+        return
     mcap = {p["address"]: int(p["fdv_usd"] * p["base_price_native"] / p["base_price_usd"] * 1e9)
             for p in pools if p.get("fdv_usd") and p.get("base_price_native") and p.get("base_price_usd")}
     fees = pool_fees([p["address"] for p in pools], rpc=rpc, mcap_lamports=mcap)
@@ -113,7 +119,7 @@ def analyse_pools(cg, rpc, pools):
 def lookup_pool(address, cg, rpc, account=None):
     pools = cg_pools(cg, [address])
     if address not in pools:
-        return {"type": "pool", "address": address, "error": "CoinGecko does not track this pool"}
+        return {"type": "pool", "address": address, "error": NOT_LISTED if hasattr(cg, "rows") else NOT_TRACKED}
     p = pools[address]
     analyse_pools(cg, rpc, [p])
     owner, data = account or rpc.accounts([address])[address]
@@ -392,7 +398,8 @@ def lookup(address, cg=None, rpc=None):
         seen = [m["pool_info"] or {} for m in res["positions"]]
     if any(p.get("history_error") or p.get("risk_unread") for p in seen) or any("error" in x for x in res.get("lps") or []):
         res["partial"] = True
-    res.update(generated_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), provenance="live",
+    res.update(generated_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), provenance="delayed" if hasattr(cg, "rows") else "live",
+               prices_at=getattr(cg, "generated_at", None),
                seconds=round(time.time() - t, 1), coingecko_calls=cg.calls, rpc_calls=rpc.calls)
     return res
 
