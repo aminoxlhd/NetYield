@@ -1,11 +1,12 @@
 """CoinGecko onchain (GeckoTerminal) client.
 
-Uses the CoinGecko Pro API when COINGECKO_API_KEY is set, otherwise the
-public GeckoTerminal API (30 calls/min). Data by CoinGecko API.
+Uses the free Demo API when COINGECKO_DEMO_KEY is set, the Pro API when only
+COINGECKO_API_KEY is set, otherwise the public GeckoTerminal API (30 calls/min). Data by CoinGecko API.
 """
 import json, os, threading, time, urllib.request, urllib.parse
 
 PRO = "https://pro-api.coingecko.com/api/v3/onchain"
+DEMO = "https://api.coingecko.com/api/v3/onchain"
 PUBLIC = "https://api.geckoterminal.com/api/v2"
 
 
@@ -20,9 +21,12 @@ class NotFound(LookupError):
 class CoinGecko:
     def __init__(self, key=None, min_interval=None, attempts=5, pause=5):
         self.attempts, self.pause = attempts, pause  # a web request cannot wait as long as a scan
-        self.key = key if key is not None else os.environ.get("COINGECKO_API_KEY", "")
-        self.base = PRO if self.key else PUBLIC
-        self.min_interval = min_interval if min_interval is not None else (0.15 if self.key else 2.1)
+        self.demo = os.environ.get("COINGECKO_DEMO_KEY", "") if key is None else ""
+        self.key = "" if self.demo else key if key is not None else os.environ.get("COINGECKO_API_KEY", "")  # Pro only
+        self.base = DEMO if self.demo else PRO if self.key else PUBLIC
+        if min_interval is None:  # Demo allows 100 calls a minute
+            min_interval = 0.7 if self.demo else 0.15 if self.key else 2.1
+        self.min_interval = min_interval
         self._last = 0.0
         self.calls = 0
         self._lock = threading.Lock()  # shared rate limit when pools are fetched in parallel
@@ -32,6 +36,8 @@ class CoinGecko:
         headers = {"Accept": "application/json", "User-Agent": "netyield/0.1"}
         if self.key:
             headers["x-cg-pro-api-key"] = self.key
+        elif self.demo:
+            headers["x-cg-demo-api-key"] = self.demo
         for attempt in range(self.attempts):
             with self._lock:
                 wait = self.min_interval - (time.time() - self._last)
@@ -79,5 +85,7 @@ class CoinGecko:
 
 
 def live_client():
-    """Client for one web request: short waits, so the visitor gets an answer inside the 60 s limit."""
-    return CoinGecko(min_interval=0.05, attempts=3, pause=1)
+    """Client for one web request: the stored small scan if the site runs on one (no CoinGecko call), else CoinGecko with
+    short waits, so the visitor gets an answer inside the 60 s limit."""
+    from .small import stored
+    return stored() or CoinGecko(min_interval=0.05, attempts=3, pause=1)

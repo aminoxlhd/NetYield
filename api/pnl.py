@@ -7,8 +7,17 @@ import os, sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from netyield.pnl import wallet_pnl, wallet_closed  # noqa: E402
+from netyield.small import FILE  # noqa: E402
 from netyield.web import make_handler  # noqa: E402
 
+OFF = "wallet profit and loss is switched off: it needs more price data than our free CoinGecko plan allows"
 
-class handler(make_handler("pnl", lambda p: (wallet_closed if p.get("closed") else wallet_pnl)(p["address"]))):  # Vercel looks for a class named handler in this file
+
+def answer(p):
+    if os.path.exists(FILE):
+        return {"error": OFF}
+    return (wallet_closed if p.get("closed") else wallet_pnl)(p["address"])
+
+
+class handler(make_handler("pnl", answer)):  # Vercel looks for a class named handler in this file
     pass
