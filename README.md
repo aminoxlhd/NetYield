@@ -137,3 +137,7 @@ Live lookup locally: `python -c "from netyield.lookup import lookup; import json
 ## Layout
 
 `netyield/cg.py` CoinGecko client · `fees.py` onchain fee decoders · `history.py`, `apy.py` IL and net APY · `risk.py` risk flags · `scan.py` the scan · `lps.py` LP positions and wallets · `pnl.py` wallet PnL from its transactions · `unclaimed.py` uncollected fees from chain state · `leaderboard.py` PnL of the largest wallets · `depth.py` full-range share of the fees · `lookup.py` live lookup · `web.py` request rules of the API functions · `sim.py` 30-day history and range simulator · `small.py` the small daily scan for the free plan · `api/lookup.py` Vercel function · `tools/page.html` the page · `tests/`.
+
+## Licence
+
+The code is under the [MIT licence](LICENSE). The licence does not cover the NetYield name and logo, or the prices, volumes and TVL in the data files, which come from CoinGecko and stay under its terms.
